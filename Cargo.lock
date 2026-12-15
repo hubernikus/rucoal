@@ -252,7 +252,6 @@ dependencies = [
 name = "rucoal-py"
 version = "0.0.1"
 dependencies = [
- "nalgebra",
  "pyo3",
  "rucoal",
 ]

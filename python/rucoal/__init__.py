@@ -1,5 +1,4 @@
 """Rust port of the coal collision detection library."""
 
-from rucoal._rucoal import sphere_sphere_distance
-
-__all__ = ["sphere_sphere_distance"]
+# Re-export every binding so a new one needs no edit here, only in the stub.
+from rucoal._rucoal import *  # noqa: F403

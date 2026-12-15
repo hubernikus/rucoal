@@ -13,7 +13,6 @@ name = "_rucoal"
 crate-type = ["cdylib"]
 
 [dependencies]
-nalgebra.workspace = true
 pyo3.workspace = true
 rucoal = { path = "../rucoal" }
 
