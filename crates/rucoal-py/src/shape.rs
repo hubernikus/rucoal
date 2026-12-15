@@ -4,13 +4,12 @@ use pyo3::PyClass;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 use rucoal::collision::{NodeType, ObjectType};
-use rucoal::math::Matrix3s;
 use rucoal::shape::geometric_shapes_utility::MassProperties;
 use rucoal::shape::{
     Box, Capsule, Cone, Cylinder, Ellipsoid, Halfspace, Plane, Shape, Sphere, TriangleP,
 };
 
-use crate::math::{list3, vec3};
+use crate::math::{list3, rows3, vec3};
 use crate::{copy_arg, no_overload, value_error};
 
 py_enum!(PyObjectType = ObjectType, "OBJECT_TYPE" {
@@ -53,11 +52,6 @@ pub(crate) struct PyCollisionGeometry;
 /// Python `ShapeBase`, base of every shape class; not constructible.
 #[pyclass(name = "ShapeBase", module = "rucoal", extends = PyCollisionGeometry, subclass)]
 pub(crate) struct PyShapeBase;
-
-/// 3x3 matrix as nested rows.
-fn rows(m: &Matrix3s) -> [[f64; 3]; 3] {
-    m.transpose().into()
-}
 
 /// Initializer of a shape class with its `ShapeBase` and `CollisionGeometry` bases.
 fn shape_init<T: PyClass<BaseType = PyShapeBase>>(shape: T) -> PyClassInitializer<T> {
@@ -123,12 +117,12 @@ macro_rules! shape_class {
 
             #[pyo3(name = "computeMomentofInertia")]
             fn compute_moment_of_inertia(&self) -> [[f64; 3]; 3] {
-                rows(&self.0.compute_moment_of_inertia())
+                rows3(&self.0.compute_moment_of_inertia())
             }
 
             #[pyo3(name = "computeMomentofInertiaRelatedToCOM")]
             fn compute_moment_of_inertia_related_to_com(&self) -> [[f64; 3]; 3] {
-                rows(&self.0.compute_moment_of_inertia_related_to_com())
+                rows3(&self.0.compute_moment_of_inertia_related_to_com())
             }
 
             $($methods)*
