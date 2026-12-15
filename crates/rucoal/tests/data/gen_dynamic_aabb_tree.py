@@ -1,7 +1,8 @@
+# ruff: noqa: INP001 -- standalone script, not part of a package
 """Write coal's dynamic AABB tree results on random sphere scenes for the Rust tests.
 
-Run in the dev container: ./dev.sh python scripts/broadphase_reference.py
-Output: crates/rucoal/src/broadphase/testdata/dynamic_aabb_tree_spheres.txt, one record
+Run in the dev container: ./dev.sh python crates/rucoal/tests/data/gen_dynamic_aabb_tree.py
+Output: crates/rucoal/tests/data/dynamic_aabb_tree_spheres.txt, one record
 per line, floats as repr so they parse back exactly:
   scene <n>                      start of a scene of n spheres
   sphere cx cy cz r              sphere i (identity rotation), in order
@@ -12,13 +13,12 @@ per line, floats as repr so they parse back exactly:
   distance <factor> <d>          min distance (default callback) with centres scaled
 """
 
-# ruff: noqa: INP001 -- a standalone script, run by path
 import pathlib
 
 import coal  # ty: ignore[import-not-found] -- cmeel installs coal via a .pth path ty does not follow
 import numpy as np
 
-OUT = pathlib.Path(__file__).parents[1] / "crates/rucoal/src/broadphase/testdata"
+OUT = pathlib.Path(__file__).parent
 SCENES = 6
 SPHERES = 60
 MOVE = 1.5
@@ -101,7 +101,6 @@ def main() -> None:
     """Write the reference file."""
     rng = np.random.default_rng(20261215)
     lines = [line for _ in range(SCENES) for line in scene(rng)]
-    OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "dynamic_aabb_tree_spheres.txt").write_text("\n".join(lines) + "\n")
 
 

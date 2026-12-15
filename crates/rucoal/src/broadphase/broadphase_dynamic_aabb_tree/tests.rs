@@ -394,7 +394,7 @@ impl DistanceCallBackBase<Obj> for LastDistance {
     }
 }
 
-/// One scene of the reference file written by `scripts/broadphase_reference.py`.
+/// One scene of the reference file written by `tests/data/gen_dynamic_aabb_tree.py`.
 #[derive(Default)]
 struct Scene {
     spheres: Vec<(Vec3s, f64)>,
@@ -423,7 +423,7 @@ fn index(v: f64) -> usize {
 
 fn reference_scenes() -> Vec<Scene> {
     let mut scenes = Vec::new();
-    for line in include_str!("../testdata/dynamic_aabb_tree_spheres.txt").lines() {
+    for line in include_str!("../../../tests/data/dynamic_aabb_tree_spheres.txt").lines() {
         let mut words = line.split_whitespace();
         let tag = words.next().expect("tag");
         let v: Vec<f64> = words.map(|w| w.parse().expect("number")).collect();
