@@ -1,0 +1,165 @@
+//! Analytic shape-pair distances against reference values computed with coal 3.0.3.
+//!
+//! `data/analytic_pairs.txt` is written by `data/gen_analytic_pairs.py`; see its docstring
+//! for the line format.
+
+// Helpers sit in a test module so the test-only unwrap and panic allowances apply.
+#[cfg(test)]
+mod tests {
+    use rucoal::math::{Matrix3s, Transform3s, Vec3s};
+    use rucoal::narrowphase::distance::{
+        box_sphere, capsule_capsule, halfspace_halfspace, halfspace_plane, plane_plane,
+        sphere_capsule, sphere_cylinder, sphere_sphere, triangle_sphere,
+    };
+    use rucoal::shape::{Box, Capsule, Cylinder, Halfspace, Plane, Sphere, TriangleP};
+
+    const DATA: &str = include_str!("data/analytic_pairs.txt");
+    const TOL_M: f64 = 1e-12;
+
+    type Output = (f64, Vec3s, Vec3s, Vec3s);
+
+    /// Parsed shape of one data line.
+    enum Shape {
+        Sphere(Sphere),
+        Capsule(Capsule),
+        Cylinder(Cylinder),
+        Box(Box),
+        Triangle(TriangleP),
+        Halfspace(Halfspace),
+        Plane(Plane),
+    }
+
+    fn take<'a>(it: &mut impl Iterator<Item = &'a str>, n: usize) -> Vec<f64> {
+        (0..n)
+            .map(|_| it.next().unwrap().parse().unwrap())
+            .collect()
+    }
+
+    fn vec3(v: &[f64]) -> Vec3s {
+        Vec3s::new(v[0], v[1], v[2])
+    }
+
+    fn shape<'a>(kind: &str, it: &mut impl Iterator<Item = &'a str>) -> Shape {
+        let n = match kind {
+            "sphere" => 1,
+            "capsule" | "cylinder" => 2,
+            "box" => 3,
+            "triangle" => 9,
+            "halfspace" | "plane" => 4,
+            _ => panic!("unknown shape {kind}"),
+        };
+        let p = take(it, n + 1);
+        let ssr = p[n];
+        let mut s = match kind {
+            "sphere" => Shape::Sphere(Sphere::new(p[0])),
+            "capsule" => Shape::Capsule(Capsule::new(p[0], p[1])),
+            "cylinder" => Shape::Cylinder(Cylinder::new(p[0], p[1])),
+            "box" => Shape::Box(Box::new(p[0], p[1], p[2])),
+            "triangle" => Shape::Triangle(TriangleP::new(
+                vec3(&p[0..3]),
+                vec3(&p[3..6]),
+                vec3(&p[6..9]),
+            )),
+            "halfspace" => Shape::Halfspace(Halfspace::new(vec3(&p[0..3]), p[3])),
+            _ => Shape::Plane(Plane::new(vec3(&p[0..3]), p[3])),
+        };
+        let base = match &mut s {
+            Shape::Sphere(x) => &mut x.base,
+            Shape::Capsule(x) => &mut x.base,
+            Shape::Cylinder(x) => &mut x.base,
+            Shape::Box(x) => &mut x.base,
+            Shape::Triangle(x) => &mut x.base,
+            Shape::Halfspace(x) => &mut x.base,
+            Shape::Plane(x) => &mut x.base,
+        };
+        base.set_swept_sphere_radius(ssr).unwrap();
+        s
+    }
+
+    fn transform<'a>(it: &mut impl Iterator<Item = &'a str>) -> Transform3s {
+        let v = take(it, 12);
+        Transform3s::new(Matrix3s::from_row_slice(&v[0..9]), vec3(&v[9..12]))
+    }
+
+    fn run(s1: &Shape, tf1: &Transform3s, s2: &Shape, tf2: &Transform3s) -> Output {
+        use Shape as S;
+        match (s1, s2) {
+            (S::Sphere(a), S::Sphere(b)) => sphere_sphere::sphere_sphere_distance(a, tf1, b, tf2),
+            (S::Sphere(a), S::Capsule(b)) => {
+                sphere_capsule::sphere_capsule_distance(a, tf1, b, tf2)
+            }
+            (S::Capsule(a), S::Sphere(b)) => {
+                sphere_capsule::capsule_sphere_distance(a, tf1, b, tf2)
+            }
+            (S::Sphere(a), S::Cylinder(b)) => {
+                sphere_cylinder::sphere_cylinder_distance(a, tf1, b, tf2)
+            }
+            (S::Cylinder(a), S::Sphere(b)) => {
+                sphere_cylinder::cylinder_sphere_distance(a, tf1, b, tf2)
+            }
+            (S::Box(a), S::Sphere(b)) => box_sphere::box_sphere_distance(a, tf1, b, tf2),
+            (S::Sphere(a), S::Box(b)) => box_sphere::sphere_box_distance(a, tf1, b, tf2),
+            (S::Capsule(a), S::Capsule(b)) => {
+                capsule_capsule::capsule_capsule_distance(a, tf1, b, tf2)
+            }
+            (S::Sphere(a), S::Triangle(b)) => {
+                triangle_sphere::sphere_triangle_distance(a, tf1, b, tf2)
+            }
+            (S::Triangle(a), S::Sphere(b)) => {
+                triangle_sphere::triangle_sphere_distance(a, tf1, b, tf2)
+            }
+            (S::Halfspace(a), S::Halfspace(b)) => {
+                halfspace_halfspace::halfspace_halfspace_distance(a, tf1, b, tf2)
+            }
+            (S::Halfspace(a), S::Plane(b)) => {
+                halfspace_plane::halfspace_plane_distance(a, tf1, b, tf2)
+            }
+            (S::Plane(a), S::Halfspace(b)) => {
+                halfspace_plane::plane_halfspace_distance(a, tf1, b, tf2)
+            }
+            (S::Plane(a), S::Plane(b)) => plane_plane::plane_plane_distance(a, tf1, b, tf2),
+            _ => panic!("no analytic distance for this pair"),
+        }
+    }
+
+    /// Absolute tolerance, relative for the `-f64::MAX` results of unseparable pairs.
+    fn close(got: f64, want: f64) -> bool {
+        (got - want).abs() <= TOL_M * want.abs().max(1.0)
+    }
+
+    #[test]
+    fn analytic_pairs_match_reference() {
+        let mut cases = std::collections::BTreeMap::<String, Vec<String>>::new();
+        for line in DATA.lines() {
+            let mut it = line.split_whitespace();
+            let pair = it.next().unwrap();
+            let case = it.next().unwrap();
+            let (k1, k2) = pair.split_once('_').unwrap();
+            let s1 = shape(k1, &mut it);
+            let s2 = shape(k2, &mut it);
+            let tf1 = transform(&mut it);
+            let tf2 = transform(&mut it);
+            let want = take(&mut it, 10);
+            assert!(it.next().is_none(), "{pair} {case}: trailing fields");
+
+            let (d, p1, p2, n) = run(&s1, &tf1, &s2, &tf2);
+            let got = [d, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, n.x, n.y, n.z];
+            for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+                assert!(close(*g, *w), "{pair} {case} field {i}: got {g}, want {w}");
+            }
+            cases
+                .entry(pair.to_owned())
+                .or_default()
+                .push(case.to_owned());
+        }
+        assert_eq!(cases.len(), 14, "pairs in the data: {:?}", cases.keys());
+        for (pair, names) in &cases {
+            for required in ["separated", "touching", "penetrating", "random0"] {
+                assert!(
+                    names.iter().any(|n| n == required),
+                    "{pair} lacks {required}"
+                );
+            }
+        }
+    }
+}

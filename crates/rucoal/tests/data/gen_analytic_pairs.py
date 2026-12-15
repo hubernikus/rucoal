@@ -1,0 +1,230 @@
+# ruff: noqa: INP001 -- standalone script, not part of a package
+"""Generate reference values for the analytic shape pairs with coal 3.0.3.
+
+Run in the dev container from the repo root:
+    ./dev.sh python crates/rucoal/tests/data/gen_analytic_pairs.py
+
+coal's Python API has no distance for TriangleP, so every pair goes through
+`coal.collide` with a large security margin: its contact then carries the raw
+result of the pair's distance function (signed distance, witness points, normal).
+
+Each output line holds whitespace-separated fields:
+    pair case shape1 shape2 R1 t1 R2 t2 distance p1 p2 normal
+with rotations row-major. Shape parameters are the coal constructor arguments
+(sphere: radius; capsule, cylinder: radius lz; box: x y z; triangle: a b c;
+halfspace, plane: n d) followed by the swept-sphere radius.
+"""
+
+import sys
+from pathlib import Path
+
+import coal  # ty: ignore[import-not-found] -- installed by cmeel
+import numpy as np
+
+OUT = Path(__file__).with_name("analytic_pairs.txt")
+SECURITY_MARGIN_M = 1e3
+RANDOM_POSES = 6
+
+UNBOUNDED = {"halfspace", "plane"}
+
+rng = np.random.default_rng(20261215)
+
+
+def make(kind: str, params: list[float]) -> object:
+    """Build a coal shape from flat parameters; the last one is the swept-sphere radius."""
+    *args, ssr = params
+    v = np.asarray
+    if kind == "sphere":
+        s = coal.Sphere(args[0])
+    elif kind == "capsule":
+        s = coal.Capsule(args[0], args[1])
+    elif kind == "cylinder":
+        s = coal.Cylinder(args[0], args[1])
+    elif kind == "box":
+        s = coal.Box(*args)
+    elif kind == "triangle":
+        s = coal.TriangleP(v(args[0:3]), v(args[3:6]), v(args[6:9]))
+    elif kind == "halfspace":
+        s = coal.Halfspace(v(args[0:3]), args[3])
+    else:
+        s = coal.Plane(v(args[0:3]), args[3])
+    s.setSweptSphereRadius(ssr)
+    return s
+
+
+def rotation(q: np.ndarray) -> np.ndarray:
+    """Rotation matrix of a quaternion (w, x, y, z), normalised first."""
+    w, x, y, z = q / np.linalg.norm(q)
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+            [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+            [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+        ]
+    )
+
+
+def pose(t: list[float], r: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Rotation and translation; identity rotation by default."""
+    return (np.eye(3) if r is None else r), np.asarray(t, dtype=float)
+
+
+def random_pose() -> tuple[np.ndarray, np.ndarray]:
+    """Random rotation and a translation within 1 m of the origin."""
+    return rotation(rng.normal(size=4)), rng.uniform(-1, 1, size=3)
+
+
+def ssr() -> float:
+    """Swept-sphere radius: zero half the time."""
+    return float(rng.uniform(0, 0.1)) if rng.integers(2) else 0.0
+
+
+def random_params(kind: str) -> list[float]:
+    """Random shape parameters of `kind`."""
+    u = rng.uniform
+    if kind == "sphere":
+        p = [u(0.1, 0.6)]
+    elif kind in {"capsule", "cylinder"}:
+        p = [u(0.1, 0.5), u(0.0, 1.0)]
+    elif kind == "box":
+        p = list(u(0.1, 1.0, size=3))
+    elif kind == "triangle":
+        p = list(u(-0.6, 0.6, size=9))
+    else:
+        p = [*rng.normal(size=3), u(-0.5, 0.5)]
+    return [float(x) for x in p] + [ssr()]
+
+
+def reference(kinds: tuple[str, str], params: tuple, poses: tuple) -> list[float]:
+    """Signed distance, witness points and normal coal computes for the pair."""
+    s1, s2 = (make(k, p) for k, p in zip(kinds, params, strict=True))
+    tf1, tf2 = (coal.Transform3s(r, t) for r, t in poses)
+    req = coal.CollisionRequest()
+    req.security_margin = SECURITY_MARGIN_M
+    req.enable_contact = True
+    res = coal.CollisionResult()
+    coal.collide(s1, tf1, s2, tf2, req, res)
+    c = res.getContact(0)
+    return [
+        c.penetration_depth,
+        *c.getNearestPoint1(),
+        *c.getNearestPoint2(),
+        *c.normal,
+    ]
+
+
+Z = [0.0, 0.0, 1.0]
+NZ = [0.0, 0.0, -1.0]
+TRI = [0.0, 0, 0, 1, 0, 0, 0, 1, 0]
+TILT = rotation(np.array([0.9, 0.3, -0.2, 0.1]))
+# Named cases per pair: (shape1 params, shape2 params, pose1, pose2).
+FIXED = {
+    ("sphere", "sphere"): {
+        "separated": ([0.5, 0], [0.3, 0], pose([0, 0, 0]), pose([1.3, 0, 0])),
+        "touching": ([0.5, 0], [0.3, 0], pose([0, 0, 0]), pose([0.8, 0, 0])),
+        "penetrating": ([0.5, 0], [0.3, 0], pose([0, 0, 0]), pose([0.6, 0, 0])),
+        "concentric": ([0.5, 0], [0.3, 0.05], pose([0.1, 0.2, 0]), pose([0.1, 0.2, 0])),
+    },
+    ("sphere", "capsule"): {
+        "separated": ([0.5, 0], [0.3, 1, 0], pose([1.3, 0, 0.2]), pose([0, 0, 0])),
+        "touching": ([0.5, 0], [0.3, 1, 0], pose([0.8, 0, 0.2]), pose([0, 0, 0])),
+        "penetrating": ([0.5, 0], [0.3, 1, 0], pose([0.6, 0, 0.2]), pose([0, 0, 0])),
+        "end": ([0.5, 0], [0.3, 1, 0], pose([0, 0, 1.5]), pose([0, 0, 0])),
+        "on_axis": ([0.5, 0.02], [0.3, 1, 0.01], pose([0, 0, 0.1]), pose([0, 0, 0])),
+    },
+    ("sphere", "cylinder"): {
+        "separated": ([0.5, 0], [0.3, 1, 0], pose([1.3, 0, 0.2]), pose([0, 0, 0])),
+        "touching": ([0.5, 0], [0.3, 1, 0], pose([0.8, 0, 0.2]), pose([0, 0, 0])),
+        "penetrating": ([0.5, 0], [0.3, 1, 0], pose([0.6, 0, 0.2]), pose([0, 0, 0])),
+        "top_disc": ([0.5, 0], [0.3, 1, 0], pose([0.1, 0, 1.2]), pose([0, 0, 0])),
+        "bottom_disc": ([0.5, 0], [0.3, 1, 0], pose([0.1, 0, -0.9]), pose([0, 0, 0])),
+        "top_rim": ([0.5, 0], [0.3, 1, 0], pose([0.8, 0, 1.0]), pose([0, 0, 0])),
+        "bottom_rim": ([0.5, 0.03], [0.3, 1, 0.02], pose([0.8, 0, -1.0]), pose([0, 0, 0])),
+        "on_rim": ([0.5, 0], [0.3, 1, 0], pose([0.3, 0, 0.5]), pose([0, 0, 0])),
+        "on_axis": ([0.5, 0], [0.3, 1, 0], pose([0, 0, 0.1]), pose([0, 0, 0])),
+    },
+    ("box", "sphere"): {
+        "separated": ([1, 2, 3, 0], [0.5, 0], pose([0, 0, 0]), pose([1.5, 0.2, 0.1])),
+        "touching": ([1, 2, 3, 0], [0.5, 0], pose([0, 0, 0]), pose([1.0, 0.2, 0.1])),
+        "penetrating": ([1, 2, 3, 0], [0.5, 0], pose([0, 0, 0]), pose([0.8, 0.2, 0.1])),
+        "corner": ([1, 2, 3, 0], [0.5, 0], pose([0, 0, 0]), pose([0.8, 1.2, 1.7])),
+        "inside": ([1, 2, 3, 0.02], [0.5, 0.01], pose([0, 0, 0]), pose([0.1, -0.7, 0.2])),
+    },
+    ("capsule", "capsule"): {
+        "separated": ([0.3, 1, 0], [0.3, 1, 0], pose([0, 0, 0]), pose([1.0, 0, 0.2])),
+        "touching": ([0.3, 1, 0], [0.3, 1, 0], pose([0, 0, 0]), pose([0.6, 0, 0.2])),
+        "penetrating": ([0.3, 1, 0], [0.3, 1, 0], pose([0, 0, 0]), pose([0.4, 0, 0.2])),
+        "crossing": ([0.3, 1, 0], [0.2, 2, 0.01], pose([0, 0, 0]), pose([0.3, 0.1, 0.4], TILT)),
+        "end_to_end": ([0.3, 1, 0], [0.2, 1, 0], pose([0, 0, 0]), pose([0, 0.1, 1.8])),
+        "point_first": ([0.3, 0, 0], [0.2, 1, 0], pose([0, 0, 0]), pose([0.5, 0, 0.1], TILT)),
+        "point_second": ([0.3, 1, 0], [0.2, 0, 0], pose([0, 0, 0], TILT), pose([0.5, 0, 0.1])),
+        "points": ([0.3, 0, 0], [0.2, 0, 0], pose([0, 0, 0]), pose([0.5, 0.1, 0])),
+    },
+    ("sphere", "triangle"): {
+        "separated": ([0.5, 0], [*TRI, 0], pose([0.2, 0.2, 1.0]), pose([0, 0, 0])),
+        "touching": ([0.5, 0], [*TRI, 0], pose([0.2, 0.2, 0.5]), pose([0, 0, 0])),
+        "penetrating": ([0.5, 0], [*TRI, 0], pose([0.2, 0.2, -0.3]), pose([0, 0, 0])),
+        "edge": ([0.5, 0], [*TRI, 0.02], pose([-0.8, 0.3, 0.1]), pose([0, 0, 0])),
+        "vertex": ([0.5, 0.01], [*TRI, 0], pose([1.4, -0.3, 0.2]), pose([0, 0, 0])),
+    },
+    ("halfspace", "halfspace"): {
+        "separated": ([*Z, 0, 0], [*NZ, -1, 0], pose([0, 0, 0]), pose([0, 0, 0])),
+        "touching": ([*Z, 0, 0], [*NZ, 0, 0], pose([0, 0, 0]), pose([0, 0, 0])),
+        "penetrating": ([*Z, 0, 0.1], [*NZ, 0.5, 0.05], pose([0, 0, 0]), pose([0, 0, 0])),
+        "same_normal": ([*Z, 0, 0], [*Z, 1, 0], pose([0, 0, 0]), pose([0, 0, 0])),
+        "same_normal_inner": ([*Z, 1, 0], [*Z, 0, 0], pose([0, 0, 0]), pose([0, 0, 0])),
+        "crossing": ([*Z, 0.2, 0], [1, 0, 0, 0.3, 0], pose([0, 0, 0]), pose([0, 0, 0], TILT)),
+    },
+    ("halfspace", "plane"): {
+        "separated": ([*Z, 0, 0], [*Z, 1, 0], pose([0, 0, 0]), pose([0, 0, 0])),
+        "touching": ([*Z, 0, 0], [*NZ, 0, 0], pose([0, 0, 0]), pose([0, 0, 0])),
+        "penetrating": ([*Z, 0, 0.1], [*NZ, 0.5, 0.05], pose([0, 0, 0]), pose([0, 0, 0])),
+        "crossing": ([*Z, 0.2, 0], [1, 0, 0, 0.3, 0], pose([0, 0, 0]), pose([0, 0, 0], TILT)),
+    },
+    ("plane", "plane"): {
+        "separated": ([*Z, 0, 0], [*Z, 1, 0], pose([0, 0, 0]), pose([0, 0, 0])),
+        "touching": ([*Z, 0, 0], [*NZ, 0, 0], pose([0, 0, 0]), pose([0, 0, 0])),
+        "penetrating": ([*Z, 0, 0.3], [*NZ, -0.5, 0.4], pose([0, 0, 0]), pose([0, 0, 0])),
+        "crossing": ([*Z, 0.2, 0], [1, 0, 0, 0.3, 0], pose([0, 0, 0]), pose([0, 0, 0], TILT)),
+    },
+}
+
+
+def fmt(xs: list[float]) -> str:
+    """Floats as shortest round-trip strings."""
+    return " ".join(repr(float(x)) for x in xs)
+
+
+def line(kinds: tuple[str, str], case: str, params: tuple, poses: tuple) -> str:
+    """One data line for the pair `kinds` in the given configuration."""
+    fields = [f"{kinds[0]}_{kinds[1]}", case, fmt(params[0]), fmt(params[1])]
+    fields += [fmt([*r.ravel(), *t]) for r, t in poses]
+    fields.append(fmt(reference(kinds, params, poses)))
+    return " ".join(fields)
+
+
+def main() -> None:
+    """Write all reference lines, each pair in both orders."""
+    lines = []
+    for kinds, cases in FIXED.items():
+        for case, (p1, p2, a, b) in cases.items():
+            lines.append(line(kinds, case, (p1, p2), (a, b)))
+            if kinds[0] != kinds[1]:
+                lines.append(line(kinds[::-1], case, (p2, p1), (b, a)))
+        for i in range(RANDOM_POSES):
+            params = tuple(random_params(k) for k in kinds)
+            poses = (random_pose(), random_pose())
+            if set(kinds) <= UNBOUNDED and i % 2:
+                # Parallel normals: random poses would almost never hit this branch.
+                sign = 1.0 if i % 4 == 1 else -1.0
+                params = (params[0], [sign * x for x in params[0][:3]] + params[1][3:])
+                poses = (poses[0], poses[0])
+            lines.append(line(kinds, f"random{i}", params, poses))
+            if kinds[0] != kinds[1]:
+                lines.append(line(kinds[::-1], f"random{i}", params[::-1], poses[::-1]))
+    OUT.write_text("\n".join(lines) + "\n")
+    sys.stdout.write(f"{len(lines)} cases -> {OUT}\n")
+
+
+if __name__ == "__main__":
+    main()
