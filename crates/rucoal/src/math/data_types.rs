@@ -1,36 +1,34 @@
 //! Scalar, vector and matrix types, GJK options and mesh index types.
-//!
-//! Port of coal `include/coal/data_types.h`.
 
 use std::ops::{Index, IndexMut};
 
 use nalgebra::{DMatrix, DVector, Dyn, Matrix3, OMatrix, U2, U3, Vector2, Vector3, Vector6};
 
-/// 3D vector (coal `Vec3s`).
+/// 3D vector.
 pub type Vec3s = Vector3<f64>;
-/// 2D vector (coal `Vec2s`).
+/// 2D vector.
 pub type Vec2s = Vector2<f64>;
-/// 6D vector (coal `Vec6s`).
+/// 6D vector.
 pub type Vec6s = Vector6<f64>;
-/// Dynamic-size vector (coal `VecXs`).
+/// Dynamic-size vector.
 pub type VecXs = DVector<f64>;
-/// 3x3 matrix (coal `Matrix3s`).
+/// 3x3 matrix.
 pub type Matrix3s = Matrix3<f64>;
-/// N x 3 matrix (coal `MatrixX3s`).
+/// N x 3 matrix.
 pub type MatrixX3s = OMatrix<f64, Dyn, U3>;
-/// N x 2 matrix (coal `MatrixX2s`).
+/// N x 2 matrix.
 pub type MatrixX2s = OMatrix<f64, Dyn, U2>;
-/// Dynamic-size matrix (coal `MatrixXs`).
+/// Dynamic-size matrix.
 pub type MatrixXs = DMatrix<f64>;
-/// N x 3 index matrix (coal `Matrixx3i`).
+/// N x 3 index matrix.
 pub type Matrixx3i = OMatrix<isize, Dyn, U3>;
-/// Support function warm-start indices of both shapes (coal `support_func_guess_t`).
+/// Support function warm-start indices of both shapes.
 pub type SupportFuncGuess = Vector2<i32>;
 
-/// Eigen's `NumTraits<double>::dummy_precision()`, coal's default fuzzy tolerance.
+/// Eigen's `NumTraits<double>::dummy_precision()`, the default fuzzy tolerance.
 pub const DUMMY_PRECISION: f64 = 1e-12;
 
-/// Initial guess of GJK (coal `GJKInitialGuess`).
+/// Initial guess of GJK.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum GjkInitialGuess {
     /// Start from the difference of the shape centres.
@@ -42,7 +40,7 @@ pub enum GjkInitialGuess {
     BoundingVolumeGuess,
 }
 
-/// GJK variant (coal `GJKVariant`).
+/// GJK variant.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum GjkVariant {
     /// Plain GJK.
@@ -54,7 +52,7 @@ pub enum GjkVariant {
     NesterovAcceleration,
 }
 
-/// GJK convergence criterion (coal `GJKConvergenceCriterion`).
+/// GJK convergence criterion.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum GjkConvergenceCriterion {
     /// Van den Bergen's criterion.
@@ -66,8 +64,7 @@ pub enum GjkConvergenceCriterion {
     Hybrid,
 }
 
-/// Whether the GJK convergence criterion is relative or absolute
-/// (coal `GJKConvergenceCriterionType`).
+/// Whether the GJK convergence criterion is relative or absolute.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum GjkConvergenceCriterionType {
     /// Relative to the current distance.
@@ -77,14 +74,14 @@ pub enum GjkConvergenceCriterionType {
     Absolute,
 }
 
-/// Vertex indices of a mesh triangle (coal `Triangle`).
+/// Vertex indices of a mesh triangle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Triangle {
     vids: [usize; 3],
 }
 
 impl Default for Triangle {
-    /// All indices invalid (`usize::MAX`), as in coal.
+    /// All indices invalid (`usize::MAX`).
     fn default() -> Self {
         Self {
             vids: [usize::MAX; 3],
@@ -130,7 +127,7 @@ impl IndexMut<usize> for Triangle {
     }
 }
 
-/// Vertex indices of a quadrilateral (coal `Quadrilateral`).
+/// Vertex indices of a quadrilateral.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Quadrilateral {
     vids: [usize; 4],

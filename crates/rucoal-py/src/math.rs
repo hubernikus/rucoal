@@ -34,7 +34,7 @@ pub(crate) struct PyTransform3s(pub(crate) Transform3s);
 
 #[pymethods]
 impl PyTransform3s {
-    /// `()`, `(R, T)`, `(R)`, `(T)` or `(other)`, as coal's non-quaternion constructors.
+    /// `()`, `(R, T)`, `(R)`, `(T)` or `(other)`, the non-quaternion constructor overloads.
     #[new]
     #[pyo3(signature = (*args))]
     fn new(args: &Bound<'_, PyTuple>) -> PyResult<Self> {

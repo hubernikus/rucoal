@@ -55,7 +55,7 @@ pub(crate) enum PyCollisionRequestFlag {
     NoRequest = 0x01000,
 }
 
-/// Python `CPUTimes`; read-only like coal's except for `clear`.
+/// Python `CPUTimes`; read-only except for `clear`.
 #[pyclass(name = "CPUTimes", module = "rucoal")]
 pub(crate) struct PyCpuTimes(CpuTimes);
 
@@ -164,7 +164,7 @@ impl PyContact {
     }
 }
 
-/// Defines a request class with coal's `QueryRequest` attributes plus `methods`.
+/// Defines a request class with the `QueryRequest` attributes plus `methods`.
 macro_rules! query_request_class {
     ($py:ident = $rust:ident, $name:literal, { $($methods:tt)* }) => {
         #[pyclass(name = $name, module = "rucoal")]
@@ -315,7 +315,7 @@ const ENABLE_CACHED_GJK_GUESS_DEPRECATED: &std::ffi::CStr = c"enable_cached_gjk_
 const ENABLE_DISTANCE_LOWER_BOUND_DEPRECATED: &std::ffi::CStr = c"enable_distance_lower_bound has been marked as deprecated. A lower bound on distance is always computed.\n";
 const ENABLE_NEAREST_POINTS_DEPRECATED: &std::ffi::CStr = c"enable_nearest_points has been marked as deprecated. Nearest points are always computed when computing distance. They are the points of the shapes that achieve a distance of DistanceResult::min_distance.\nUse `enable_signed_distance` if you want to compute a signed minimum distance (and thus its corresponding nearest points).";
 
-/// Defines a result class with coal's `QueryResult` attributes plus `methods`.
+/// Defines a result class with the `QueryResult` attributes plus `methods`.
 macro_rules! query_result_class {
     ($py:ident = $rust:ident, $name:literal, { $($methods:tt)* }) => {
         #[pyclass(name = $name, module = "rucoal")]
@@ -441,10 +441,10 @@ query_request_class!(PyCollisionRequest = CollisionRequest, "CollisionRequest", 
 });
 
 query_request_class!(PyDistanceRequest = DistanceRequest, "DistanceRequest", {
-    /// coal's binding forwards `(enable_nearest_points, rel_err, abs_err)` to the C++
-    /// `(enable_nearest_points, enable_signed_distance, rel_err, abs_err)` constructor,
+    /// `(enable_nearest_points, rel_err, abs_err)` fill the fields
+    /// `(enable_nearest_points, enable_signed_distance, rel_err)`,
     /// so `rel_err` sets `enable_signed_distance` and `abs_err` sets `rel_err`.
-    /// Mirrored so the same Python code gives the same request.
+    /// Kept for API compatibility.
     #[new]
     #[pyo3(signature = (enable_nearest_points = true, rel_err = None, abs_err = None))]
     fn new(enable_nearest_points: bool, rel_err: Option<f64>, abs_err: Option<f64>) -> Self {
@@ -612,7 +612,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyGjkConvergenceCriterion>()?;
     m.add_class::<PyGjkConvergenceCriterionType>()?;
     m.add_class::<PyCollisionRequestFlag>()?;
-    // coal's enum exports its values to the module.
+    // The enum values are also module attributes, kept for API compatibility.
     m.add("CONTACT", PyCollisionRequestFlag::Contact)?;
     m.add(
         "DISTANCE_LOWER_BOUND",

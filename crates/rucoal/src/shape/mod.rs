@@ -1,6 +1,4 @@
 //! Geometric shapes.
-//!
-//! Port of coal `include/coal/shape/` and `src/shape/`.
 
 pub mod convex;
 pub mod geometric_shapes;

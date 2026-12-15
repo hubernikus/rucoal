@@ -71,10 +71,10 @@ class NODE_TYPE:
     HF_OBBRSS: ClassVar[NODE_TYPE]
     def __int__(self) -> int: ...
 
-# Base of every geometry class, as in coal; not constructible.
+# Base of every geometry class; not constructible.
 class CollisionGeometry: ...
 
-# Base of every shape class, as in coal; not constructible.
+# Base of every shape class; not constructible.
 # The methods are defined on each shape class.
 class ShapeBase(CollisionGeometry):
     def getSweptSphereRadius(self) -> float: ...
@@ -186,7 +186,7 @@ class Contact:
     def getNearestPoint1(self) -> list[float]: ...
     def getNearestPoint2(self) -> list[float]: ...
 
-# Attributes of coal's QueryRequest base; not a runtime class.
+# Attributes of the QueryRequest base; not a runtime class.
 class _QueryRequest:
     gjk_tolerance: float
     gjk_max_iterations: int
@@ -202,7 +202,7 @@ class _QueryRequest:
     enable_timings: bool
     def updateGuess(self, result: CollisionResult | DistanceResult) -> None: ...
 
-# Attributes of coal's QueryResult base; not a runtime class.
+# Attributes of the QueryResult base; not a runtime class.
 class _QueryResult:
     cached_gjk_guess: list[float]
     cached_support_func_guess: list[int]
@@ -233,7 +233,7 @@ class DistanceRequest(_QueryRequest):
     enable_signed_distance: bool
     rel_err: float
     abs_err: float
-    # Mirrors coal: rel_err sets enable_signed_distance, abs_err sets rel_err.
+    # Kept for API compatibility: rel_err sets enable_signed_distance, abs_err sets rel_err.
     def __init__(
         self,
         enable_nearest_points: bool = True,

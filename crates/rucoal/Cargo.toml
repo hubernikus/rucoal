@@ -1,6 +1,6 @@
 [package]
 name = "rucoal"
-description = "Rust port of the coal collision detection library"
+description = "Collision detection and distance computation library"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

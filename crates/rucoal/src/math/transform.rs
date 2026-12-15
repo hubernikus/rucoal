@@ -1,6 +1,4 @@
 //! Rigid transform stored as rotation matrix plus translation.
-//!
-//! Port of coal `include/coal/math/transform.h` and `src/math/transform.cpp`.
 
 use std::ops::{Mul, MulAssign};
 
@@ -8,9 +6,9 @@ use nalgebra::{Quaternion, UnitQuaternion};
 
 use super::{DUMMY_PRECISION, Matrix3s, Vec3s};
 
-/// Rigid transform `x -> R x + T` (coal `Transform3s`).
+/// Rigid transform `x -> R x + T`.
 ///
-/// The rotation is kept as a matrix, like coal, so products round the same way.
+/// The rotation is kept as a matrix so products round the same way as the reference.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform3s {
     r: Matrix3s,
@@ -79,7 +77,7 @@ impl Transform3s {
         &mut self.r
     }
 
-    /// Rotation as unit quaternion (coal `getQuatRotation`).
+    /// Rotation as unit quaternion.
     #[must_use]
     pub fn quat_rotation(&self) -> UnitQuaternion<f64> {
         rotation_matrix_to_quat(&self.r)
@@ -144,8 +142,8 @@ impl Transform3s {
         Self::new(rt * other.r, rt * (other.t - self.t))
     }
 
-    /// True if within `prec` of the identity, with Eigen's fuzzy comparisons
-    /// (coal `isIdentity`; pass [`DUMMY_PRECISION`] for coal's default).
+    /// True if within `prec` of the identity, with Eigen's fuzzy comparisons;
+    /// pass [`DUMMY_PRECISION`] for the default tolerance.
     #[must_use]
     pub fn is_identity(&self, prec: f64) -> bool {
         let rotation_is_identity = (0..3).all(|j| {
@@ -181,7 +179,7 @@ impl MulAssign for Transform3s {
     }
 }
 
-/// Port of Eigen's `Quaternion::toRotationMatrix`, which coal uses, for its rounding.
+/// Port of Eigen's `Quaternion::toRotationMatrix`, for its rounding.
 #[expect(
     clippy::many_single_char_names,
     reason = "keeps Eigen's variable names"
@@ -205,7 +203,7 @@ fn quat_to_rotation_matrix(q: &UnitQuaternion<f64>) -> Matrix3s {
     )
 }
 
-/// Port of Eigen's rotation matrix to quaternion conversion, which coal uses.
+/// Port of Eigen's rotation matrix to quaternion conversion.
 ///
 /// Like Eigen, it does not normalise: a rotation matrix gives a unit quaternion.
 #[expect(
@@ -213,7 +211,7 @@ fn quat_to_rotation_matrix(q: &UnitQuaternion<f64>) -> Matrix3s {
     reason = "keeps Eigen's variable names"
 )]
 fn rotation_matrix_to_quat(m: &Matrix3s) -> UnitQuaternion<f64> {
-    // Eigen's trace sums in this order; checked bit for bit against coal 3.0.3.
+    // Eigen's trace sums in this order, kept for bit-exact parity.
     let mut t = m[(0, 0)] + (m[(1, 1)] + m[(2, 2)]);
     // Coefficients in Eigen's order x, y, z, w.
     let mut c = [0.0; 4];
@@ -244,21 +242,20 @@ fn rotation_matrix_to_quat(m: &Matrix3s) -> UnitQuaternion<f64> {
     UnitQuaternion::new_unchecked(Quaternion::new(c[3], c[0], c[1], c[2]))
 }
 
-/// Relative transform `tf1^-1 * tf2` (coal `relativeTransform`, `src/math/transform.cpp`).
+/// Relative transform `tf1^-1 * tf2`.
 #[must_use]
 pub fn relative_transform(tf1: &Transform3s, tf2: &Transform3s) -> Transform3s {
     tf1.inverse_times(tf2)
 }
 
-/// Transform `tf` with `tf * tf1 = tf2` (coal `relativeTransform2`, `src/math/transform.cpp`).
+/// Transform `tf` with `tf * tf1 = tf2`.
 #[must_use]
 pub fn relative_transform2(tf1: &Transform3s, tf2: &Transform3s) -> Transform3s {
     let r = tf2.r * tf1.r.transpose();
     Transform3s::new(r, tf2.t - r * tf1.t)
 }
 
-/// Orthonormal basis whose third column is `vec` normalised
-/// (coal `constructOrthonormalBasisFromVector`).
+/// Orthonormal basis whose third column is `vec` normalised.
 #[must_use]
 pub fn construct_orthonormal_basis_from_vector(vec: &Vec3s) -> Matrix3s {
     let mut basis = Matrix3s::zeros();
@@ -270,7 +267,7 @@ pub fn construct_orthonormal_basis_from_vector(vec: &Vec3s) -> Matrix3s {
     basis
 }
 
-/// Port of Eigen's `unitOrthogonal` for 3D vectors, which coal relies on.
+/// Port of Eigen's `unitOrthogonal` for 3D vectors.
 fn unit_orthogonal(src: &Vec3s) -> Vec3s {
     let much_smaller = |x: f64| x.abs() <= src.z.abs() * DUMMY_PRECISION;
     if !much_smaller(src.x) || !much_smaller(src.y) {
