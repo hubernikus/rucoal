@@ -273,6 +273,7 @@ pub type Neighbors = Vec<u32>;
 
 /// Points and vertex indices that warm-start the support function.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SupportWarmStartPolytope {
     /// Support points.
     pub points: Vec<Vec3s>,
@@ -285,6 +286,7 @@ pub struct SupportWarmStartPolytope {
 /// Data only: building it (`initialize`, `convexHull`, support warm starts) comes
 /// with the convex hull and support function tracks.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ConvexBase {
     /// Common shape data.
     pub base: ShapeBase,

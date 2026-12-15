@@ -12,6 +12,7 @@ use std::sync::Arc;
 use crate::Error;
 use crate::collision::NodeType;
 use crate::math::{Matrix3s, Quadrilateral, Triangle, Vec3s};
+use crate::shape::geometric_shapes_utility::MassProperties;
 use crate::shape::{ConvexBase, Neighbors, Shape, ShapeBase, SupportWarmStartPolytope};
 
 /// Face of a convex polytope: vertex indices in counter-clockwise order seen from outside.
@@ -60,6 +61,7 @@ impl Polygon for Vec<usize> {
 
 /// Convex polytope with explicit polygon faces.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Convex<P = Triangle> {
     /// Vertices, neighbours, face planes and support warm starts.
     pub base: ConvexBase,
@@ -419,18 +421,19 @@ impl<P: Polygon> Convex<P> {
         }
         true
     }
+}
 
+/// Without vertices or polygons the volume, centre of mass and inertia are zero.
+impl<P: Polygon> MassProperties for Convex<P> {
     /// Volume in cubic metres, 0 without vertices or polygons.
-    #[must_use]
-    pub fn compute_volume(&self) -> f64 {
+    fn compute_volume(&self) -> f64 {
         let mut vol = 0.0;
         self.for_each_tetrahedron(|v1, v2, v3| vol += v1.cross(v2).dot(v3));
         vol / 6.0
     }
 
     /// Centre of mass of the solid polytope, zero without vertices or polygons.
-    #[must_use]
-    pub fn compute_com(&self) -> Vec3s {
+    fn compute_com(&self) -> Vec3s {
         let mut com = Vec3s::zeros();
         let mut vol = 0.0;
         let filled = self.for_each_tetrahedron(|v1, v2, v3| {
@@ -443,8 +446,7 @@ impl<P: Polygon> Convex<P> {
 
     /// Inertia matrix of the solid with unit density about the origin, by Blow and
     /// Binstock's tetrahedron decomposition; zero without vertices or polygons.
-    #[must_use]
-    pub fn compute_moment_of_inertia(&self) -> Matrix3s {
+    fn compute_moment_of_inertia(&self) -> Matrix3s {
         let mut c = Matrix3s::zeros();
         let c_canonical = Matrix3s::new(
             1.0 / 60.0,
@@ -467,33 +469,10 @@ impl<P: Polygon> Convex<P> {
             c
         }
     }
-
-    /// Inertia matrix with unit density about the centre of mass.
-    #[must_use]
-    pub fn compute_moment_of_inertia_related_to_com(&self) -> Matrix3s {
-        moment_of_inertia_related_to_com(
-            &self.compute_moment_of_inertia(),
-            &self.compute_com(),
-            self.compute_volume(),
-        )
-    }
 }
 
-/// Moves inertia `c` of a solid of volume `v` from the origin to its centre of mass `com`.
-#[must_use]
-pub fn moment_of_inertia_related_to_com(c: &Matrix3s, com: &Vec3s, v: f64) -> Matrix3s {
-    Matrix3s::new(
-        c[(0, 0)] - v * (com[1] * com[1] + com[2] * com[2]),
-        c[(0, 1)] + v * com[0] * com[1],
-        c[(0, 2)] + v * com[0] * com[2],
-        c[(1, 0)] + v * com[1] * com[0],
-        c[(1, 1)] - v * (com[0] * com[0] + com[2] * com[2]),
-        c[(1, 2)] + v * com[1] * com[2],
-        c[(2, 0)] + v * com[2] * com[0],
-        c[(2, 1)] + v * com[2] * com[1],
-        c[(2, 2)] - v * (com[0] * com[0] + com[1] * com[1]),
-    )
-}
+/// Without faces the defaults of a shape without volume apply.
+impl MassProperties for ConvexBase {}
 
 /// Hull corners, faces as loops of corner indices, and the plane of each face.
 struct HullFaces {

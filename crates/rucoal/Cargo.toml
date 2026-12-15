@@ -9,7 +9,7 @@ repository.workspace = true
 
 [dependencies]
 nalgebra.workspace = true
-serde = { workspace = true, features = ["derive"], optional = true }
+serde = { workspace = true, features = ["derive", "rc"], optional = true }
 
 [dev-dependencies]
 rmp-serde.workspace = true

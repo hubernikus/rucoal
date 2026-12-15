@@ -8,6 +8,7 @@ use std::sync::Arc;
 use rucoal::math::{Matrix3s, Triangle, Vec3s};
 use rucoal::shape::ConvexBase;
 use rucoal::shape::convex::Convex;
+use rucoal::shape::geometric_shapes_utility::MassProperties;
 
 /// Expected hull of `points`.
 struct HullCase {

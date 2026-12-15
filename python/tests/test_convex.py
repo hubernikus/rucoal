@@ -1,6 +1,7 @@
 """Bindings of ConvexBase and Convex."""
 
 import itertools
+import pickle
 
 import numpy as np
 import pytest
@@ -107,3 +108,14 @@ def test_equality() -> None:
     assert tetra() == tetra()
     assert tetra() != rucoal.Convex()
     assert tetra() != rucoal.Sphere(1.0)
+
+
+def test_pickle_round_trip() -> None:
+    """A pickled Convex comes back equal, with its polygons."""
+    c = tetra()
+    c.setSweptSphereRadius(0.05)
+    copy = pickle.loads(pickle.dumps(c))  # noqa: S301 -- data pickled here
+    assert type(copy) is rucoal.Convex
+    assert copy == c
+    assert copy.num_polygons == c.num_polygons
+    assert copy.getSweptSphereRadius() == pytest.approx(0.05)

@@ -7,8 +7,8 @@ use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 use rucoal::collision::{NodeType, ObjectType};
-use rucoal::math::{Matrix3s, Triangle, Vec3s};
-use rucoal::shape::convex::{Convex, moment_of_inertia_related_to_com};
+use rucoal::math::{Triangle, Vec3s};
+use rucoal::shape::convex::Convex;
 use rucoal::shape::geometric_shapes_utility::MassProperties;
 use rucoal::shape::{
     Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Halfspace, Plane, Shape, Sphere, TriangleP,
@@ -332,11 +332,6 @@ macro_rules! normal_offset_class {
 normal_offset_class!(PyHalfspace = Halfspace, "Halfspace");
 normal_offset_class!(PyPlane = Plane, "Plane");
 
-/// 3x3 matrix as nested rows.
-fn rows(m: &Matrix3s) -> [[f64; 3]; 3] {
-    std::array::from_fn(|i| std::array::from_fn(|j| m[(i, j)]))
-}
-
 /// Element `i` of the first `count` items, or Python's `IndexError` beyond them.
 fn item<T: Copy>(items: Option<&Arc<Vec<T>>>, count: u32, i: usize) -> PyResult<T> {
     match items {
@@ -499,43 +494,24 @@ impl PyConvexBase {
         self.0.object_type().into()
     }
 
-    /// Without faces the volume is 0, as for any geometry.
     #[pyo3(name = "computeVolume")]
-    #[expect(
-        clippy::unused_self,
-        reason = "a Python method; without faces it has no data"
-    )]
     fn compute_volume(&self) -> f64 {
-        0.0
+        self.convex().compute_volume()
     }
 
     #[pyo3(name = "computeCOM")]
-    #[expect(
-        clippy::unused_self,
-        reason = "a Python method; without faces it has no data"
-    )]
     fn compute_com(&self) -> [f64; 3] {
-        [0.0; 3]
+        list3(&self.convex().compute_com())
     }
 
-    /// Without faces the inertia is undefined (NaN), as for any geometry.
     #[pyo3(name = "computeMomentofInertia")]
-    #[expect(
-        clippy::unused_self,
-        reason = "a Python method; without faces it has no data"
-    )]
     fn compute_moment_of_inertia(&self) -> [[f64; 3]; 3] {
-        [[f64::NAN; 3]; 3]
+        rows3(&self.convex().compute_moment_of_inertia())
     }
 
     #[pyo3(name = "computeMomentofInertiaRelatedToCOM")]
-    #[expect(
-        clippy::unused_self,
-        reason = "a Python method; without faces it has no data"
-    )]
     fn compute_moment_of_inertia_related_to_com(&self) -> [[f64; 3]; 3] {
-        let c = Matrix3s::repeat(f64::NAN);
-        rows(&moment_of_inertia_related_to_com(&c, &Vec3s::zeros(), 0.0))
+        rows3(&self.convex().compute_moment_of_inertia_related_to_com())
     }
 }
 
@@ -589,6 +565,15 @@ impl PyConvex {
         Bound::new(py, shape_init(convex).add_subclass(Self))
     }
 
+    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Reduced<'py>> {
+        reduce(slf.as_any(), &slf.as_super().borrow().0)
+    }
+
+    fn __setstate__(slf: &Bound<'_, Self>, state: &[u8]) -> PyResult<()> {
+        slf.as_super().borrow_mut().0 = from_state(slf.as_any(), state)?;
+        Ok(())
+    }
+
     #[pyo3(name = "computeVolume")]
     fn compute_volume(slf: &Bound<'_, Self>) -> f64 {
         slf.as_super().borrow().0.compute_volume()
@@ -601,12 +586,12 @@ impl PyConvex {
 
     #[pyo3(name = "computeMomentofInertia")]
     fn compute_moment_of_inertia(slf: &Bound<'_, Self>) -> [[f64; 3]; 3] {
-        rows(&slf.as_super().borrow().0.compute_moment_of_inertia())
+        rows3(&slf.as_super().borrow().0.compute_moment_of_inertia())
     }
 
     #[pyo3(name = "computeMomentofInertiaRelatedToCOM")]
     fn compute_moment_of_inertia_related_to_com(slf: &Bound<'_, Self>) -> [[f64; 3]; 3] {
-        rows(
+        rows3(
             &slf.as_super()
                 .borrow()
                 .0
