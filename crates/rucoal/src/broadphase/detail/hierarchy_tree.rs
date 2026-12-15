@@ -188,7 +188,11 @@ impl<BV: BoundingVolume, T> HierarchyTree<BV, T> {
     }
 
     /// Removes a leaf and returns its data.
+    ///
+    /// # Panics
+    /// If `leaf` is not a leaf of the tree, e.g. already removed.
     pub fn remove(&mut self, leaf: NodeId) -> Option<T> {
+        self.assert_leaf(leaf);
         self.remove_leaf(leaf);
         let data = self.nodes[leaf.0].data.take();
         self.delete_node(leaf);
@@ -217,7 +221,11 @@ impl<BV: BoundingVolume, T> HierarchyTree<BV, T> {
     ///
     /// The tree may change even when the leaf's volume did not: it is reinserted as a
     /// right child.
+    ///
+    /// # Panics
+    /// If `leaf` is not a leaf of the tree.
     pub fn update(&mut self, leaf: NodeId, lookahead_level: i32) {
+        self.assert_leaf(leaf);
         let mut sub_root = self.remove_leaf(leaf);
         if let Some(mut node) = sub_root {
             if lookahead_level > 0 {
@@ -237,7 +245,11 @@ impl<BV: BoundingVolume, T> HierarchyTree<BV, T> {
 
     /// Sets the volume of `leaf` to `bv` and reinserts it, unless the leaf's volume
     /// already contains `bv`. Returns whether the tree changed.
+    ///
+    /// # Panics
+    /// If `leaf` is not a leaf of the tree.
     pub fn update_bv(&mut self, leaf: NodeId, bv: BV) -> bool {
+        self.assert_leaf(leaf);
         if self.nodes[leaf.0].bv.contain(&bv) {
             return false;
         }
@@ -738,6 +750,14 @@ impl<BV: BoundingVolume, T> HierarchyTree<BV, T> {
             }
             _ => leaves.push(root),
         }
+    }
+
+    /// A stale id would otherwise relink a freed slot and corrupt the free list.
+    fn assert_leaf(&self, id: NodeId) {
+        assert!(
+            self.nodes.get(id.0).is_some_and(|n| n.data.is_some()),
+            "{id:?} is not a leaf of this tree"
+        );
     }
 
     /// Child slot of `node` in its parent; `node` must have a parent.

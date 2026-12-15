@@ -243,3 +243,23 @@ fn select_and_bounding_volume_formulas() {
     // Equal distances pick the second.
     assert_eq!(select(&a, &b, &b), 1);
 }
+
+#[test]
+#[should_panic(expected = "is not a leaf of this tree")]
+fn removing_a_leaf_twice_panics() {
+    let mut tree = Tree::default();
+    let a = tree.insert(TestAabb::around(Vec3s::zeros(), 1.0), 0);
+    tree.insert(TestAabb::around(Vec3s::repeat(3.0), 1.0), 1);
+    assert_eq!(tree.remove(a), Some(0));
+    tree.remove(a);
+}
+
+#[test]
+#[should_panic(expected = "is not a leaf of this tree")]
+fn updating_an_internal_node_panics() {
+    let mut tree = Tree::default();
+    tree.insert(TestAabb::around(Vec3s::zeros(), 1.0), 0);
+    tree.insert(TestAabb::around(Vec3s::repeat(3.0), 1.0), 1);
+    let root = tree.get_root().expect("root");
+    tree.update(root, -1);
+}
