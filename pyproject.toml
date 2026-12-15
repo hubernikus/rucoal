@@ -6,7 +6,7 @@ build-backend = "maturin"
 name = "rucoal"
 description = "Collision detection and distance computation library"
 license = "BSD-3-Clause"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES"]
 requires-python = ">=3.12"
 dynamic = ["version"]
 

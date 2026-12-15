@@ -30,7 +30,7 @@ Core crate `crates/rucoal`, Python bindings `crates/rucoal-py` (PyO3, maturin) e
 - Port the reference faithfully, function by function; do not redesign algorithms.
 - Ported code must not name the reference or its source files in comments or doc comments; describe what the code does.
 - Lengths are metres; make other units explicit in names (`_deg`, `_mm`).
-- The copyright lines in `LICENSE` are mandatory, as BSD-3-Clause requires; add any new upstream copyright holder there.
+- The upstream copyright lines in `THIRD_PARTY_NOTICES` are mandatory, as BSD-3-Clause requires; add any new upstream copyright holder there.
 
 ## Unsafe
 - Avoid `unsafe`.
