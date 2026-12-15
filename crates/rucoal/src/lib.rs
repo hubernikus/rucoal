@@ -17,7 +17,7 @@ use std::fmt;
 /// Error for invalid arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// An argument is out of its valid range; the message names the constraint.
+    /// An argument is out of its valid range; the message says which and why.
     InvalidArgument(&'static str),
 }
 
