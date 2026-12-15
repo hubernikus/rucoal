@@ -1,50 +1,7 @@
-//! Axis-aligned box and random numbers for the broad phase tests.
+//! Random numbers and boxes for the broad phase tests.
 
-use super::detail::hierarchy_tree::BoundingVolume;
+use crate::bv::aabb::Aabb;
 use crate::math::Vec3s;
-
-/// Minimal axis-aligned box with the merge the tree needs.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct TestAabb {
-    pub(crate) min_: Vec3s,
-    pub(crate) max_: Vec3s,
-}
-
-impl Default for TestAabb {
-    fn default() -> Self {
-        Self {
-            min_: Vec3s::repeat(f64::INFINITY),
-            max_: Vec3s::repeat(f64::NEG_INFINITY),
-        }
-    }
-}
-
-impl TestAabb {
-    pub(crate) fn new(min_: Vec3s, max_: Vec3s) -> Self {
-        Self { min_, max_ }
-    }
-
-    pub(crate) fn around(center: Vec3s, radius: f64) -> Self {
-        Self::new(
-            center - Vec3s::repeat(radius),
-            center + Vec3s::repeat(radius),
-        )
-    }
-}
-
-impl BoundingVolume for TestAabb {
-    fn min(&self) -> &Vec3s {
-        &self.min_
-    }
-
-    fn max(&self) -> &Vec3s {
-        &self.max_
-    }
-
-    fn merge(&self, other: &Self) -> Self {
-        Self::new(self.min_.inf(&other.min_), self.max_.sup(&other.max_))
-    }
-}
 
 /// Seeded xorshift generator, so the tests need no dependency.
 pub(crate) struct Rng(u64);
@@ -76,13 +33,13 @@ impl Rng {
     }
 
     /// Box at a random centre in a cube of `half_extent`, with half sizes up to `max_half`.
-    pub(crate) fn aabb(&mut self, half_extent: f64, max_half: f64) -> TestAabb {
+    pub(crate) fn aabb(&mut self, half_extent: f64, max_half: f64) -> Aabb {
         let c = self.point(half_extent);
         let h = Vec3s::new(
             self.uniform(0.01, max_half),
             self.uniform(0.01, max_half),
             self.uniform(0.01, max_half),
         );
-        TestAabb::new(c - h, c + h)
+        Aabb::from_points(&(c - h), &(c + h))
     }
 }

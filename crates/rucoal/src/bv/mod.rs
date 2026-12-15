@@ -1,6 +1,4 @@
 //! Bounding volumes, one file per type.
-//!
-//! Port of coal `include/coal/BV/` and `src/BV/`.
 
 pub mod aabb;
 pub mod kdop;

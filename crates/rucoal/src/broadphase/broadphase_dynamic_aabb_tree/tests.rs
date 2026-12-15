@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use super::*;
 use crate::broadphase::default_broadphase_callbacks::CollisionCallBackCollect;
-use crate::broadphase::test_support::{Rng, TestAabb};
+use crate::broadphase::test_support::Rng;
+use crate::bv::aabb::Aabb;
 use crate::math::Vec3s;
 
 #[derive(Clone, Debug)]
@@ -72,15 +73,15 @@ impl Obj {
 }
 
 impl BroadPhaseObject for Obj {
-    type BV = TestAabb;
+    type BV = Aabb;
 
-    fn aabb(&self) -> TestAabb {
+    fn aabb(&self) -> Aabb {
         match *self.geometry.borrow() {
             Geometry::Sphere { center, radius } => {
-                TestAabb::new(center.add_scalar(-radius), center.add_scalar(radius))
+                Aabb::from_points(&center.add_scalar(-radius), &center.add_scalar(radius))
             }
             Geometry::Halfspace { .. } => {
-                TestAabb::new(Vec3s::repeat(-f64::MAX), Vec3s::repeat(f64::MAX))
+                Aabb::from_points(&Vec3s::repeat(-f64::MAX), &Vec3s::repeat(f64::MAX))
             }
         }
     }
@@ -89,14 +90,14 @@ impl BroadPhaseObject for Obj {
         matches!(*self.geometry.borrow(), Geometry::Halfspace { .. })
     }
 
-    fn overlap_unbounded(&self, bv: &TestAabb) -> bool {
+    fn overlap_unbounded(&self, bv: &Aabb) -> bool {
         match *self.geometry.borrow() {
             Geometry::Halfspace { normal, offset } => {
                 let lowest = Vec3s::from_fn(|i, _| {
                     if normal[i] >= 0.0 {
-                        bv.min_[i]
+                        bv.min[i]
                     } else {
-                        bv.max_[i]
+                        bv.max[i]
                     }
                 });
                 normal.dot(&lowest) <= offset
@@ -398,7 +399,7 @@ impl DistanceCallBackBase<Obj> for LastDistance {
 #[derive(Default)]
 struct Scene {
     spheres: Vec<(Vec3s, f64)>,
-    aabbs: Vec<TestAabb>,
+    aabbs: Vec<Aabb>,
     pairs: BTreeSet<(usize, usize)>,
     query: Option<(Vec3s, f64, BTreeSet<usize>)>,
     moved: Option<(f64, BTreeSet<(usize, usize)>)>,
@@ -439,9 +440,9 @@ fn reference_scenes() -> (Vec<Scene>, Scene, f64) {
         let s = scenes.last_mut().expect("scene first");
         match tag {
             "sphere" => s.spheres.push((Vec3s::new(v[0], v[1], v[2]), v[3])),
-            "aabb" => s.aabbs.push(TestAabb::new(
-                Vec3s::new(v[0], v[1], v[2]),
-                Vec3s::new(v[3], v[4], v[5]),
+            "aabb" => s.aabbs.push(Aabb::from_points(
+                &Vec3s::new(v[0], v[1], v[2]),
+                &Vec3s::new(v[3], v[4], v[5]),
             )),
             "pairs" => s.pairs = parse_pairs(&v),
             "query" => {
