@@ -45,6 +45,10 @@ ignore = [
     "N802", # method names mirror the reference Python API (getNodeType)
     "N815", # attribute names mirror the reference Python API (halfSide)
 ]
+"crates/*/tests/data/*.py" = [
+    "INP001", # standalone generator scripts, not a package
+    "FBT003", # the reference's Python API takes its boolean arguments positionally
+]
 "python/tests/**" = [
     "S101",   # pytest asserts
     "INP001", # pytest collects tests without a package

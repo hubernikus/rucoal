@@ -1,7 +1,5 @@
 //! Distance between a half-space and a plane.
 
-use super::halfspace_halfspace::transform_halfspace;
-use super::plane_plane::transform_plane;
 use crate::math::{Transform3s, Vec3s};
 use crate::shape::{Halfspace, Plane};
 
@@ -18,8 +16,8 @@ pub fn halfspace_plane_distance(
     s2: &Plane,
     tf2: &Transform3s,
 ) -> (f64, Vec3s, Vec3s, Vec3s) {
-    let new_s1 = transform_halfspace(s1, tf1);
-    let new_s2 = transform_plane(s2, tf2);
+    let new_s1 = s1.transform(tf1);
+    let new_s2 = s2.transform(tf2);
 
     let mut distance;
     let mut p1;
