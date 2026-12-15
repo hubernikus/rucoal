@@ -3,16 +3,6 @@
 use crate::math::{Transform3s, Vec3s};
 use crate::shape::Halfspace;
 
-/// Half-space `a` moved by `tf`: `n' = R n`, `d' = d + n' . T`, renormalised.
-pub(crate) fn transform_halfspace(a: &Halfspace, tf: &Transform3s) -> Halfspace {
-    let n = tf.rotation() * a.n;
-    let d = a.d + n.dot(tf.translation());
-    Halfspace {
-        base: a.base,
-        ..Halfspace::new(n, d)
-    }
-}
-
 /// Signed distance between two half-spaces, returned as `(distance, p1, p2, normal)` with
 /// `p1` on `s1`, `p2` on `s2` and the normal from `s1` to `s2`.
 ///
@@ -27,8 +17,8 @@ pub fn halfspace_halfspace_distance(
     s2: &Halfspace,
     tf2: &Transform3s,
 ) -> (f64, Vec3s, Vec3s, Vec3s) {
-    let new_s1 = transform_halfspace(s1, tf1);
-    let new_s2 = transform_halfspace(s2, tf2);
+    let new_s1 = s1.transform(tf1);
+    let new_s2 = s2.transform(tf2);
 
     let mut distance;
     let mut p1;
@@ -83,7 +73,7 @@ mod tests {
         let mut h = Halfspace::new(Vec3s::z(), 1.0);
         h.base.set_swept_sphere_radius(0.1).unwrap();
         let tf = Transform3s::from_translation(Vec3s::new(0.0, 0.0, 2.0));
-        let moved = transform_halfspace(&h, &tf);
+        let moved = h.transform(&tf);
         assert_eq!((moved.n, moved.d), (Vec3s::z(), 3.0));
         assert_eq!(moved.base.swept_sphere_radius(), 0.1);
     }
