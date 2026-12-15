@@ -65,7 +65,7 @@ struct Model {
     current_material: Option<String>,
     active_group: String,
     has_texture_coords: bool,
-    has_normals: bool,
+    normal_count: usize,
 }
 
 /// Splits `data` into lines, each ending in `\n`, joining lines that end in a backslash.
@@ -313,7 +313,7 @@ impl Model {
                     return Err("OBJ: Invalid face index.".to_owned());
                 }
                 // Without texture coordinates, `v/n` gives the normal in the second slot.
-                if slot == 1 && !self.has_texture_coords && self.has_normals {
+                if slot == 1 && !self.has_texture_coords && self.normal_count > 0 {
                     slot = 2;
                 }
                 if slot > 2 {
@@ -419,7 +419,7 @@ impl Model {
                 },
                 b'n' => {
                     next_vec3(s, &mut 2)?;
-                    self.has_normals = true;
+                    self.normal_count += 1;
                 }
                 _ => {}
             },
@@ -436,19 +436,39 @@ impl Model {
 
     /// Converts a mesh into one vertex per face corner, with lines and points split into
     /// faces of two and one vertices.
+    ///
+    /// The vertex slots are counted first: one per polygon corner and point, two per line
+    /// segment. A line of one vertex has no segment but still takes a slot, so it overruns them.
     fn topology(&self, mesh: &ObjMesh) -> Result<Mesh, String> {
+        let slots: usize = mesh
+            .faces
+            .iter()
+            .map(|f| match f.kind {
+                Kind::Line => 2 * f.vertices.len().saturating_sub(1),
+                Kind::Polygon | Kind::Point => f.vertices.len(),
+            })
+            .sum();
+        if slots == 0 {
+            return Err("OBJ: no vertices".to_owned());
+        }
+        let mut used = 0;
         let mut out = Mesh {
             name: mesh.name.clone(),
             ..Mesh::default()
         };
         for face in &mesh.faces {
             let mut corners = Vec::with_capacity(face.vertices.len());
-            for &v in &face.vertices {
+            for (k, &v) in face.vertices.iter().enumerate() {
                 let position = usize::try_from(v)
                     .ok()
                     .and_then(|v| self.vertices.get(v))
                     .ok_or("OBJ: vertex index out of range")?;
                 corners.push(*position);
+                let inner = face.kind == Kind::Line && k > 0 && k + 1 < face.vertices.len();
+                used += 1 + usize::from(inner);
+                if used > slots {
+                    return Err("OBJ: bad vertex index".to_owned());
+                }
             }
             let mut push = |points: &[Vec3f]| {
                 let first = out.vertices.len();
@@ -460,9 +480,6 @@ impl Model {
                 Kind::Line => corners.windows(2).for_each(&mut push),
                 Kind::Point => corners.chunks(1).for_each(&mut push),
             }
-        }
-        if out.vertices.is_empty() {
-            return Err("OBJ: no vertices".to_owned());
         }
         Ok(out)
     }
@@ -498,6 +515,8 @@ pub(super) fn read(data: &[u8]) -> Result<Vec<Node>, String> {
         // Vertices without faces form a point cloud, which the post-processing removes.
         return if model.vertices.is_empty() {
             Ok(Vec::new())
+        } else if (1..model.vertices.len()).contains(&model.normal_count) {
+            Err("OBJ: vertex normal index out of range".to_owned())
         } else {
             Err("No meshes remaining".to_owned())
         };
@@ -592,6 +611,23 @@ mod tests {
         assert_eq!(
             face_sizes(&read_str(text).unwrap_or_default()),
             [vec![vec![3]]]
+        );
+    }
+
+    #[test]
+    fn vertex_slots_and_normals_fail_like_the_reference() {
+        let err = |s: &str| read_str(s).err().unwrap_or_default();
+        // A one-vertex line takes a slot it did not count.
+        assert_eq!(
+            err("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nl 1\n"),
+            "OBJ: bad vertex index"
+        );
+        // A mesh without slots fails before its indices are checked.
+        assert_eq!(err("v 0 0 0\nv 1 0 0\nl 9\n"), "OBJ: no vertices");
+        // A point cloud needs a normal per vertex once it has any.
+        assert_eq!(
+            err("v 0 0 0\nv 1 0 0\nvn 0 0 1\n"),
+            "OBJ: vertex normal index out of range"
         );
     }
 
