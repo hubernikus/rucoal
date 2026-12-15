@@ -11,7 +11,8 @@ requires-python = ">=3.12"
 dynamic = ["version"]
 
 [dependency-groups]
-dev = ["maturin>=1,<2", "pytest>=8", "ruff>=0.14", "ty>=0.0.1"]
+# coal is pinned: it is the reference the end-to-end tests compare against.
+dev = ["coal==3.0.3", "maturin>=1,<2", "pytest>=8", "ruff>=0.14", "ty>=0.0.1"]
 
 [tool.maturin]
 manifest-path = "crates/rucoal-py/Cargo.toml"

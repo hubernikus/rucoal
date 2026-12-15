@@ -6,7 +6,8 @@ Core crate `crates/rucoal`, Python bindings `crates/rucoal-py` (PyO3, maturin) e
 ## Tests
 - Running tests is always allowed: `./dev.sh make test`.
 - Never change or delete an existing test without explicit permission from the user.
-- This holds above all for the end-to-end tests: `crates/rucoal/tests/` and `python/tests/`.
+- This holds above all for the end-to-end tests in `python/tests/e2e/`.
+- Every ported feature gets an end-to-end test comparing it with the pinned coal release.
 - A failing test means the code is wrong until the user says otherwise; fix the code, not the test.
 - Adding new tests needs no permission.
 - Every new Rust function gets a unit test in its module or an integration test in `crates/rucoal/tests/`.
