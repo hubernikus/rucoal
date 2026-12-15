@@ -268,8 +268,38 @@ impl Cylinder {
     }
 }
 
-/// Indices of the neighbours of a convex vertex.
-pub type Neighbors = Vec<u32>;
+/// Neighbouring vertices of every vertex of a convex polytope, in one flat array:
+/// those of vertex `i` are `indices[offsets[i]..offsets[i + 1]]`, read as `neighbors[i]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Neighbors {
+    /// Start of each vertex's neighbours in `indices`, plus the total count at the end.
+    pub offsets: Vec<u32>,
+    /// Neighbour vertex indices of all vertices.
+    pub indices: Vec<u32>,
+}
+
+impl Neighbors {
+    /// Number of vertices.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.offsets.len().saturating_sub(1)
+    }
+
+    /// True without vertices.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+impl std::ops::Index<usize> for Neighbors {
+    type Output = [u32];
+
+    fn index(&self, i: usize) -> &[u32] {
+        &self.indices[self.offsets[i] as usize..self.offsets[i + 1] as usize]
+    }
+}
 
 /// Points and vertex indices that warm-start the support function.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -301,7 +331,7 @@ pub struct ConvexBase {
     /// Number of normals and offsets.
     pub num_normals_and_offsets: u32,
     /// Neighbouring vertices of each vertex.
-    pub neighbors: Option<Arc<Vec<Neighbors>>>,
+    pub neighbors: Option<Arc<Neighbors>>,
     /// Centre of the vertices.
     pub center: Vec3s,
     /// Support function warm starts.

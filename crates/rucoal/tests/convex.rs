@@ -141,8 +141,9 @@ fn convex_from_triangles_matches_reference() {
     );
     let convex = Convex::new(points, tris).unwrap();
     let neighbors = convex.base.neighbors.as_deref().unwrap();
-    for (got, want) in neighbors.iter().zip(data::TETRA_NEIGHBORS) {
-        assert_eq!(got.as_slice(), *want);
+    assert_eq!(neighbors.len(), data::TETRA_NEIGHBORS.len());
+    for (i, want) in data::TETRA_NEIGHBORS.iter().enumerate() {
+        assert_eq!(&neighbors[i], *want);
     }
     assert!((convex.compute_volume() - data::TETRA_VOLUME).abs() <= TOL);
     assert!((convex.compute_com() - Vec3s::from(data::TETRA_COM)).norm() <= TOL);

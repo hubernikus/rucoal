@@ -255,7 +255,7 @@ impl ConvexBase {
     fn support_hill_climb(
         &self,
         pts: &[Vec3s],
-        nn: &[Neighbors],
+        nn: &Neighbors,
         dir: &Vec3s,
         mut hint: i32,
         state: &mut SupportState,
@@ -340,7 +340,7 @@ fn reorder_triangle(convex: &ConvexBase, tri: &mut Triangle) {
 
 /// Neighbours of each of `num_points` vertices: the vertices next to it along the
 /// boundary of any polygon, in increasing order.
-fn neighbors_of<P: Polygon>(num_points: usize, polygons: &[P]) -> Result<Vec<Neighbors>, Error> {
+fn neighbors_of<P: Polygon>(num_points: usize, polygons: &[P]) -> Result<Neighbors, Error> {
     let mut nneighbors = vec![BTreeSet::new(); num_points];
     for polygon in polygons {
         let n = polygon.len();
@@ -355,16 +355,19 @@ fn neighbors_of<P: Polygon>(num_points: usize, polygons: &[P]) -> Result<Vec<Nei
             nneighbors[pj].insert(count(pk)?);
         }
     }
-    nneighbors
-        .into_iter()
-        .map(|set| {
-            if set.len() >= usize::from(u8::MAX) {
-                Err(Error::InvalidArgument("Too many neighbors."))
-            } else {
-                Ok(set.into_iter().collect())
-            }
-        })
-        .collect()
+    let mut flat = Neighbors {
+        offsets: Vec::with_capacity(num_points + 1),
+        indices: Vec::new(),
+    };
+    flat.offsets.push(0);
+    for set in nneighbors {
+        if set.len() >= usize::from(u8::MAX) {
+            return Err(Error::InvalidArgument("Too many neighbors."));
+        }
+        flat.indices.extend(set);
+        flat.offsets.push(count(flat.indices.len())?);
+    }
+    Ok(flat)
 }
 
 impl<P: Polygon> Convex<P> {
@@ -798,7 +801,9 @@ mod tests {
         assert_eq!(hull.base.num_points, 8);
         assert_eq!(hull.base.num_normals_and_offsets, 6);
         assert!(hull.polygons.is_none());
-        assert!(hull.base.neighbors.unwrap().iter().all(|n| n.len() == 3));
+        let nn = hull.base.neighbors.unwrap();
+        assert_eq!(nn.len(), 8);
+        assert!((0..nn.len()).all(|i| nn[i].len() == 3));
         let normals = hull.base.normals.unwrap();
         let offsets = hull.base.offsets.unwrap();
         for (n, d) in normals.iter().zip(offsets.iter()) {
@@ -841,14 +846,14 @@ mod tests {
         let c = Convex::new(pts.clone(), tris).unwrap();
         assert!((c.compute_volume() - 1.0 / 6.0).abs() < 1e-15);
         assert!((c.compute_com() - Vec3s::repeat(0.25)).norm() < 1e-15);
-        assert_eq!(c.base.neighbors.as_deref().unwrap()[0], vec![1, 2, 3]);
+        assert_eq!(c.base.neighbors.as_deref().unwrap()[0], [1, 2, 3]);
         assert_eq!(c.node_type(), NodeType::GeomConvex);
         assert!(Convex::new(pts.clone(), Arc::new(vec![Triangle::new(0, 1, 7)])).is_err());
         let mut quads = Convex::<Quadrilateral>::default();
         quads
             .set(pts, Arc::new(vec![Quadrilateral::new(0, 1, 2, 3)]))
             .unwrap();
-        assert_eq!(quads.base.neighbors.as_deref().unwrap()[0], vec![1, 3]);
+        assert_eq!(quads.base.neighbors.as_deref().unwrap()[0], [1, 3]);
     }
 
     #[test]

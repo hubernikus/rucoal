@@ -430,7 +430,7 @@ impl PyConvexBase {
     fn neighbors(&self, index: usize) -> PyResult<Vec<u32>> {
         let c = self.convex();
         match &c.neighbors {
-            Some(n) if index < c.num_points as usize => Ok(n[index].clone()),
+            Some(n) if index < n.len() => Ok(n[index].to_vec()),
             _ => Err(PyIndexError::new_err("index is out of range")),
         }
     }
