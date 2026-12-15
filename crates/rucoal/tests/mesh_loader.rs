@@ -93,3 +93,15 @@ fn cache_reloads_changed_files_only() {
     assert_eq!(changed.map(|tv| tv.vertices[1].x), Ok(2.0));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_paths_load() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = test_dir("mesh_loader_non_utf8");
+    let path = dir.join(std::ffi::OsStr::from_bytes(b"t\xff.obj"));
+    std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").ok();
+    let tv = load_polyhedron_from_resource(&path, &Vec3s::repeat(1.0));
+    assert_eq!(tv.map(|tv| tv.triangles.len()), Ok(1));
+    std::fs::remove_dir_all(&dir).ok();
+}

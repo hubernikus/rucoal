@@ -53,24 +53,23 @@ pub struct TriangleAndVertices {
 }
 
 /// Reads the scene of an STL or OBJ file, picked by its extension, and post-processes it.
-fn read_scene(path: &str) -> Result<Vec<Node>, String> {
-    if !Path::new(path).exists() {
-        return Err(format!("Unable to open file \"{path}\"."));
+fn read_scene(path: &Path) -> Result<Vec<Node>, String> {
+    let name = path.display();
+    if !path.exists() {
+        return Err(format!("Unable to open file \"{name}\"."));
     }
-    let extension = Path::new(path)
-        .extension()
-        .map(|e| e.to_string_lossy().to_lowercase());
+    let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
     let mut nodes = match extension.as_deref() {
         Some("stl") => stl::read(
-            path,
-            std::fs::read(path).map_err(|_| format!("Failed to open STL file {path}."))?,
+            &name.to_string(),
+            std::fs::read(path).map_err(|_| format!("Failed to open STL file {name}."))?,
         )?,
         Some("obj") => {
-            obj::read(&std::fs::read(path).map_err(|_| format!("Failed to open file {path}."))?)?
+            obj::read(&std::fs::read(path).map_err(|_| format!("Failed to open file {name}."))?)?
         }
         _ => {
             return Err(format!(
-                "No suitable reader found for the file format of file \"{path}\"."
+                "No suitable reader found for the file format of file \"{name}\"."
             ));
         }
     };
@@ -130,15 +129,17 @@ pub fn load_polyhedron_from_resource(
     path: impl AsRef<Path>,
     scale: &Vec3s,
 ) -> Result<TriangleAndVertices, Error> {
-    let path = path.as_ref().to_string_lossy();
-    let nodes = read_scene(&path).map_err(|e| {
+    let path = path.as_ref();
+    let nodes = read_scene(path).map_err(|e| {
         Error::InvalidArgument(format!(
-            "Could not load resource {path}\n{e}\nHint: the mesh directory may be wrong."
+            "Could not load resource {}\n{e}\nHint: the mesh directory may be wrong.",
+            path.display()
         ))
     })?;
     if nodes.iter().all(Vec::is_empty) {
         return Err(Error::InvalidArgument(format!(
-            "No meshes found in file {path}"
+            "No meshes found in file {}",
+            path.display()
         )));
     }
     let mut tv = TriangleAndVertices::default();
