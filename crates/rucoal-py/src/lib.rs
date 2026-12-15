@@ -3,7 +3,6 @@
 //! One file per area, each with a `register` function called from the module init below.
 //! Classes and methods carry coal's Python names so tests can run the same code on both.
 
-use nalgebra::Isometry3;
 use pyo3::PyClass;
 use pyo3::exceptions::{PyDeprecationWarning, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -79,22 +78,10 @@ fn deprecated(py: Python<'_>, msg: &std::ffi::CStr) -> PyResult<()> {
     PyErr::warn(py, &py.get_type::<PyDeprecationWarning>(), msg, 1)
 }
 
-/// Signed distance in metres between two spheres given by centre and radius.
-#[pyfunction]
-fn sphere_sphere_distance(c1: [f64; 3], r1: f64, c2: [f64; 3], r2: f64) -> f64 {
-    rucoal::sphere_sphere_distance(
-        &rucoal::Sphere { radius: r1 },
-        &Isometry3::translation(c1[0], c1[1], c1[2]),
-        &rucoal::Sphere { radius: r2 },
-        &Isometry3::translation(c2[0], c2[1], c2[2]),
-    )
-}
-
 /// Native module behind the `rucoal` Python package.
 #[pymodule]
 #[pyo3(name = "_rucoal")]
 fn rucoal_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(sphere_sphere_distance, m)?)?;
     math::register(m)?;
     shape::register(m)?;
     collision::register(m)?;

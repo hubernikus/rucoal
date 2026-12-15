@@ -9,7 +9,7 @@ ROOT = Path(__file__).parents[3]
 CHECK = """
 from importlib.resources import files
 import rucoal
-assert abs(rucoal.sphere_sphere_distance([0, 0, 0], 0.5, [2, 0, 0], 0.5) - 1.0) < 1e-12
+assert rucoal.Sphere(0.5).radius == 0.5
 package = files("rucoal")
 assert package.joinpath("py.typed").is_file()
 assert package.joinpath("_rucoal.pyi").is_file()

@@ -6,15 +6,6 @@ from typing import ClassVar, Self, final
 type Vec3 = Sequence[float]
 type Mat3 = Sequence[Sequence[float]]
 
-# ---------------------------------------------------------------- lib.rs
-
-def sphere_sphere_distance(
-    c1: tuple[float, float, float] | list[float],
-    r1: float,
-    c2: tuple[float, float, float] | list[float],
-    r2: float,
-) -> float: ...
-
 # ---------------------------------------------------------------- math.rs
 
 class Transform3s:

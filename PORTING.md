@@ -102,8 +102,6 @@ Layout set up in M0, so tracks add or fill files and rarely touch shared ones.
 - Shapes hold only their own data and `ShapeBase`.
   coal's `CollisionGeometry` fields (`aabb_local`, `aabb_center`, `aabb_radius`, ...) belong to X's `CollisionGeometry`, as do the `o1`/`o2` pointers of `Contact` and `DistanceResult`.
 - Errors where coal throws `std::invalid_argument` return `rucoal::Error::InvalidArgument` with coal's message.
-- `rucoal::Sphere` and `rucoal::sphere_sphere_distance` at the crate root are the pre-M0 placeholder.
-  Existing tests use them; remove them only with the user's permission to change those tests.
 
 ### Python bindings (`crates/rucoal-py/src/`)
 - One file per area (`math.rs`, `shape.rs`, `collision.rs`), each with a `register` function.
