@@ -379,6 +379,45 @@ impl CollisionResult {
     }
 }
 
+/// Compares contacts, lower bound, nearest points and normal, not the cached guesses
+/// or timings, as coal's `operator==`.
+impl PartialEq for CollisionResult {
+    fn eq(&self, other: &Self) -> bool {
+        self.contacts == other.contacts
+            && self.distance_lower_bound == other.distance_lower_bound
+            && self.nearest_points == other.nearest_points
+            && self.normal == other.normal
+    }
+}
+
+/// Lowers the distance lower bound of `res` to `sqrt(sqr_dist_lower_bound)` unless it
+/// already shows a collision (coal `internal::updateDistanceLowerBoundFromBV`).
+pub fn update_distance_lower_bound_from_bv(res: &mut CollisionResult, sqr_dist_lower_bound: f64) {
+    if res.distance_lower_bound <= 0.0 {
+        return;
+    }
+    let new_dlb = sqr_dist_lower_bound.sqrt();
+    if new_dlb < res.distance_lower_bound {
+        res.distance_lower_bound = new_dlb;
+    }
+}
+
+/// Lowers the distance lower bound of `res` to `distance` and stores its nearest points
+/// and normal (coal `internal::updateDistanceLowerBoundFromLeaf`).
+pub fn update_distance_lower_bound_from_leaf(
+    res: &mut CollisionResult,
+    distance: f64,
+    p0: Vec3s,
+    p1: Vec3s,
+    normal: Vec3s,
+) {
+    if distance < res.distance_lower_bound {
+        res.distance_lower_bound = distance;
+        res.nearest_points = [p0, p1];
+        res.normal = normal;
+    }
+}
+
 /// Distance query options (coal `DistanceRequest`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DistanceRequest {
@@ -426,7 +465,7 @@ impl DistanceRequest {
 }
 
 /// Distance query output (coal `DistanceResult`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub struct DistanceResult {
     /// Output shared with collision results.
     pub query: QueryResult,
@@ -509,6 +548,17 @@ impl DistanceResult {
         self.nearest_points = [nan_vec(); 2];
         self.normal = nan_vec();
         self.query.timings.clear();
+    }
+}
+
+/// Compares the distance data, not the cached guesses or timings, as coal's `operator==`.
+impl PartialEq for DistanceResult {
+    fn eq(&self, other: &Self) -> bool {
+        self.min_distance == other.min_distance
+            && self.nearest_points == other.nearest_points
+            && self.normal == other.normal
+            && self.b1 == other.b1
+            && self.b2 == other.b2
     }
 }
 
@@ -620,6 +670,51 @@ mod tests {
         assert_eq!(res.num_contacts(), 0);
         assert_eq!(res.distance_lower_bound, f64::MAX);
         assert_eq!(res.query.timings, CpuTimes::default());
+    }
+
+    #[test]
+    fn result_equality_ignores_query_output() {
+        let finite = |mut r: DistanceResult| {
+            r.normal = Vec3s::z();
+            r.nearest_points = [Vec3s::x(), Vec3s::y()];
+            r
+        };
+        let a = finite(DistanceResult::new(1.0));
+        let mut b = a;
+        b.query.cached_gjk_guess = Vec3s::y();
+        b.query.timings.wall = 3.0;
+        assert_eq!(a, b);
+        b.b2 = 7;
+        assert_ne!(a, b);
+        // NaN defaults compare unequal, as in coal.
+        assert_ne!(DistanceResult::default(), DistanceResult::default());
+
+        let mut c = CollisionResult::default();
+        update_distance_lower_bound_from_leaf(&mut c, 0.3, Vec3s::x(), Vec3s::y(), Vec3s::z());
+        let mut d = c.clone();
+        d.query.timings.user = 1.0;
+        assert_eq!(c, d);
+        d.add_contact(Contact::new(0, 0, Vec3s::zeros(), Vec3s::z(), 0.1));
+        assert_ne!(c, d);
+    }
+
+    #[test]
+    fn distance_lower_bound_updates() {
+        let mut res = CollisionResult::default();
+        update_distance_lower_bound_from_bv(&mut res, 0.25);
+        assert_eq!(res.distance_lower_bound, 0.5);
+        update_distance_lower_bound_from_bv(&mut res, 1.0);
+        assert_eq!(res.distance_lower_bound, 0.5);
+        update_distance_lower_bound_from_leaf(&mut res, 0.6, Vec3s::x(), Vec3s::y(), Vec3s::z());
+        assert!(is_nan(&res.normal));
+        update_distance_lower_bound_from_leaf(&mut res, -0.1, Vec3s::x(), Vec3s::y(), Vec3s::z());
+        assert_eq!(
+            (res.distance_lower_bound, res.normal, res.nearest_points),
+            (-0.1, Vec3s::z(), [Vec3s::x(), Vec3s::y()])
+        );
+        // A collision found so far is never raised again by a bounding volume.
+        update_distance_lower_bound_from_bv(&mut res, 0.0);
+        assert_eq!(res.distance_lower_bound, -0.1);
     }
 
     #[test]
