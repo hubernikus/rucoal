@@ -1,6 +1,7 @@
 # rucoal
 
 Rust collision detection library.
+The reference implementation is coal 3.0.3; its source is in `~/.cache/rucoal/coal-3.0.3`.
 Core crate `crates/rucoal`, Python bindings `crates/rucoal-py` (PyO3, maturin) exposed as the `rucoal` package in `python/`.
 
 ## Tests
@@ -26,11 +27,9 @@ Core crate `crates/rucoal`, Python bindings `crates/rucoal-py` (PyO3, maturin) e
 
 ## Porting
 - Follow `PORTING.md` for order, tracks and milestones.
-- The reference implementation is coal 3.0.3; its source is in `~/.cache/rucoal/coal-3.0.3`.
-- Port it faithfully, function by function; do not redesign algorithms.
+- Port the reference faithfully, function by function; do not redesign algorithms.
 - Ported code must not name the reference or its source files in comments or doc comments; describe what the code does.
 - Lengths are metres; make other units explicit in names (`_deg`, `_mm`).
-- Verify numerics against the reference with the end-to-end parity tests once a feature lands.
 - The copyright lines in `LICENSE` are mandatory, as BSD-3-Clause requires; add any new upstream copyright holder there.
 
 ## Unsafe
