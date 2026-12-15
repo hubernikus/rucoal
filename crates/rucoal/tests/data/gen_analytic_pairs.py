@@ -8,6 +8,9 @@ coal's Python API has no distance for TriangleP, so every pair goes through
 `coal.collide` with a large security margin: its contact then carries the raw
 result of the pair's distance function (signed distance, witness points, normal).
 
+Pairs of two different shapes are written in one order only; the generator checks
+that the reversed order is the swapped result, so the test runs both from one line.
+
 Each output line holds whitespace-separated fields:
     pair case shape1 shape2 R1 t1 R2 t2 distance p1 p2 normal
 with rotations row-major. Shape parameters are the coal constructor arguments
@@ -204,21 +207,31 @@ def fmt(xs: list[float]) -> str:
 
 
 def line(kinds: tuple[str, str], case: str, params: tuple, poses: tuple) -> str:
-    """One data line for the pair `kinds` in the given configuration."""
+    """One data line for the pair `kinds` in the given configuration.
+
+    For two different shapes, the reversed order must give the same distance with the
+    witness points swapped and the normal negated, bit for bit; the line then stands
+    for both orders.
+    """
+    ref = reference(kinds, params, poses)
+    if kinds[0] != kinds[1]:
+        d, p1, p2, n = ref[0], ref[1:4], ref[4:7], ref[7:10]
+        swapped = [d, *p2, *p1, *(-x for x in n)]
+        if reference(kinds[::-1], params[::-1], poses[::-1]) != swapped:
+            msg = f"{kinds} {case}: reversed order is not the swapped result"
+            raise AssertionError(msg)
     fields = [f"{kinds[0]}_{kinds[1]}", case, fmt(params[0]), fmt(params[1])]
     fields += [fmt([*r.ravel(), *t]) for r, t in poses]
-    fields.append(fmt(reference(kinds, params, poses)))
+    fields.append(fmt(ref))
     return " ".join(fields)
 
 
 def main() -> None:
-    """Write all reference lines, each pair in both orders."""
+    """Write all reference lines, one per case and pair order."""
     lines = []
     for kinds, cases in FIXED.items():
         for case, (p1, p2, a, b) in cases.items():
             lines.append(line(kinds, case, (p1, p2), (a, b)))
-            if kinds[0] != kinds[1]:
-                lines.append(line(kinds[::-1], case, (p2, p1), (b, a)))
         for i in range(RANDOM_POSES):
             params = tuple(random_params(k) for k in kinds)
             poses = (random_pose(), random_pose())
@@ -228,8 +241,6 @@ def main() -> None:
                 params = (params[0], [sign * x for x in params[0][:3]] + params[1][3:])
                 poses = (poses[0], poses[0])
             lines.append(line(kinds, f"random{i}", params, poses))
-            if kinds[0] != kinds[1]:
-                lines.append(line(kinds[::-1], f"random{i}", params[::-1], poses[::-1]))
     OUT.write_text("\n".join(lines) + "\n")
     sys.stdout.write(f"{len(lines)} cases -> {OUT}\n")
 

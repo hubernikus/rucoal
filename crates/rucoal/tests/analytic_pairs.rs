@@ -1,7 +1,7 @@
 //! Analytic shape-pair distances against reference values computed with coal 3.0.3.
 //!
 //! `data/analytic_pairs.txt` is written by `data/gen_analytic_pairs.py`; see its docstring
-//! for the line format.
+//! for the line format. A line of two different shapes also checks the reversed order.
 
 // Helpers sit in a test module so the test-only unwrap and panic allowances apply.
 #[cfg(test)]
@@ -127,6 +127,13 @@ mod tests {
         (got - want).abs() <= TOL_M * want.abs().max(1.0)
     }
 
+    fn check(pair: &str, case: &str, (d, p1, p2, n): Output, want: &[f64]) {
+        let got = [d, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, n.x, n.y, n.z];
+        for (i, (g, w)) in got.iter().zip(want).enumerate() {
+            assert!(close(*g, *w), "{pair} {case} field {i}: got {g}, want {w}");
+        }
+    }
+
     #[test]
     fn analytic_pairs_match_reference() {
         let mut cases = std::collections::BTreeMap::<String, Vec<String>>::new();
@@ -142,15 +149,23 @@ mod tests {
             let want = take(&mut it, 10);
             assert!(it.next().is_none(), "{pair} {case}: trailing fields");
 
-            let (d, p1, p2, n) = run(&s1, &tf1, &s2, &tf2);
-            let got = [d, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, n.x, n.y, n.z];
-            for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-                assert!(close(*g, *w), "{pair} {case} field {i}: got {g}, want {w}");
-            }
+            check(pair, case, run(&s1, &tf1, &s2, &tf2), &want);
             cases
                 .entry(pair.to_owned())
                 .or_default()
                 .push(case.to_owned());
+            if k1 != k2 {
+                // The reversed order swaps the witness points and negates the normal.
+                let (d, p1, p2, n) = (&want[0..1], &want[1..4], &want[4..7], &want[7..10]);
+                let reversed: Vec<f64> = [d, p2, p1]
+                    .concat()
+                    .into_iter()
+                    .chain(n.iter().map(|x| -x))
+                    .collect();
+                let pair = format!("{k2}_{k1}");
+                check(&pair, case, run(&s2, &tf2, &s1, &tf1), &reversed);
+                cases.entry(pair).or_default().push(case.to_owned());
+            }
         }
         assert_eq!(cases.len(), 14, "pairs in the data: {:?}", cases.keys());
         for (pair, names) in &cases {
