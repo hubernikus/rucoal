@@ -4,8 +4,16 @@
 //! `ps2` (fitted too), optionally triangles `ts` indexing the vertices, and optionally the
 //! indices of the primitives (triangles if `ts` is given, else vertices) to use.
 //! Without indices, all triangles of `ts`, or else all vertices of `ps`, are used.
+//!
+//! [`bvh_extract`] cuts the part of a mesh inside a box out into a new model.
 
-use crate::math::{Matrix3s, Triangle, Vec3s};
+use super::bv_node::Bv;
+use super::bvh_internal::BvhModelType;
+use super::bvh_model::BvhModel;
+use crate::bv::aabb::{self, Aabb};
+use crate::math::{Matrix3s, Transform3s, Triangle, Vec3s};
+use crate::narrowphase::gjk_solver::GjkSolver;
+use crate::shape::{Box, TriangleP};
 
 /// Indices of the primitives to use: `indices`, or `0..n_all`.
 fn primitive_ids(indices: Option<&[usize]>, n_all: usize) -> impl Iterator<Item = usize> + '_ {
@@ -336,6 +344,78 @@ pub fn maximum_distance(
         }
     });
     max_d.sqrt()
+}
+
+/// Model of the triangles of `model`, posed at `pose`, that touch `aabb`, with only the
+/// vertices they use, in their original order.
+///
+/// A triangle is kept if a vertex is kept by an earlier triangle, a rotated vertex lies in
+/// `aabb` moved by minus the pose translation, or GJK finds it within its tolerance of the
+/// box of `aabb`. `None` if `model` is not a triangle mesh, nothing is kept, or building
+/// the new model fails.
+#[must_use]
+pub fn bvh_extract<BV: Bv>(
+    model: &BvhModel<BV>,
+    pose: &Transform3s,
+    aabb: &Aabb,
+) -> Option<BvhModel<BV>> {
+    let base = &model.base;
+    if base.model_type() != BvhModelType::Triangles {
+        return None;
+    }
+    let q = pose.rotation();
+    let moved = aabb::translate(aabb, &-pose.translation());
+    let bx = Box::from_side(&(aabb.max - aabb.min));
+    let box_pose = pose.inverse_times(&Transform3s::from_translation(aabb.center()));
+    let mut gjk = GjkSolver::default();
+    let precision = gjk.get_distance_precision(false);
+
+    let vertices = base.vertices();
+    let mut keep_vertex = vec![false; vertices.len()];
+    let mut kept = Vec::new();
+    for t in base.triangles() {
+        let ids = [t[0], t[1], t[2]];
+        let mut keep = ids.iter().any(|&i| keep_vertex[i]);
+        if !keep {
+            keep = ids.iter().any(|&i| moved.contain(&(q * vertices[i])));
+            let tri = TriangleP::new(vertices[ids[0]], vertices[ids[1]], vertices[ids[2]]);
+            let identity = Transform3s::identity();
+            let touches = gjk
+                .shape_distance((&bx).into(), &box_pose, (&tri).into(), &identity, false)
+                .is_ok_and(|d| d.distance <= precision);
+            keep |= touches;
+        }
+        if keep {
+            for i in ids {
+                keep_vertex[i] = true;
+            }
+            kept.push(*t);
+        }
+    }
+    if kept.is_empty() {
+        return None;
+    }
+
+    let mut new_index = vec![0; vertices.len()];
+    let mut new_vertices = Vec::new();
+    for (i, v) in vertices.iter().enumerate().filter(|&(i, _)| keep_vertex[i]) {
+        new_index[i] = new_vertices.len();
+        new_vertices.push(*v);
+    }
+    let triangles: Vec<Triangle> = kept
+        .iter()
+        .map(|t| Triangle::new(new_index[t[0]], new_index[t[1]], new_index[t[2]]))
+        .collect();
+    let mut extracted = BvhModel::new();
+    extracted
+        .begin_model(triangles.len(), new_vertices.len())
+        .ok()?;
+    extracted
+        .base
+        .add_sub_model(&new_vertices, &triangles)
+        .ok()?;
+    extracted.end_model().ok()?;
+    Some(extracted)
 }
 
 #[cfg(test)]
