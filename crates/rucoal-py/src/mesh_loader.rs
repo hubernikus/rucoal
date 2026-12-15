@@ -1,18 +1,26 @@
 //! Bindings of mesh loading: `MeshLoader` and `CachedMeshLoader`.
 //!
-//! Only the constructors: `load` returns a BVH model and `loadOctree` an octree, which the
-//! bindings do not have yet.
+//! `loadOctree` is missing: the bindings have no octree yet.
 
+use std::path::PathBuf;
+
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use rucoal::mesh_loader::{CachedMeshLoader, MeshLoader};
+use rucoal::mesh_loader::{CachedMeshLoader, Error, MeshLoader};
 
+use crate::bvh::wrap;
+use crate::math::vec3;
 use crate::shape::PyNodeType;
+
+/// Converts a mesh loading error into a Python `ValueError`.
+#[expect(clippy::needless_pass_by_value, reason = "used as map_err(load_error)")]
+fn load_error(e: Error) -> PyErr {
+    PyValueError::new_err(e.to_string())
+}
 
 /// Python `MeshLoader`.
 #[pyclass(name = "MeshLoader", module = "rucoal", subclass)]
-pub(crate) struct PyMeshLoader(
-    #[expect(dead_code, reason = "read by load, which needs BVHModel")] MeshLoader,
-);
+pub(crate) struct PyMeshLoader(MeshLoader);
 
 #[pymethods]
 impl PyMeshLoader {
@@ -21,13 +29,17 @@ impl PyMeshLoader {
     fn new(node_type: PyNodeType) -> Self {
         Self(MeshLoader::new(node_type.into()))
     }
+
+    /// BVH model of the STL or OBJ file at `filename`, with vertices scaled per axis.
+    #[pyo3(signature = (filename, scale = [1.0; 3]))]
+    fn load(&self, py: Python<'_>, filename: PathBuf, scale: [f64; 3]) -> PyResult<Py<PyAny>> {
+        wrap(py, self.0.load(filename, &vec3(scale)).map_err(load_error)?)
+    }
 }
 
 /// Python `CachedMeshLoader`.
 #[pyclass(name = "CachedMeshLoader", module = "rucoal", extends = PyMeshLoader, subclass)]
-pub(crate) struct PyCachedMeshLoader(
-    #[expect(dead_code, reason = "read by load, which needs BVHModel")] CachedMeshLoader,
-);
+pub(crate) struct PyCachedMeshLoader(CachedMeshLoader);
 
 #[pymethods]
 impl PyCachedMeshLoader {
@@ -36,6 +48,20 @@ impl PyCachedMeshLoader {
     fn new(node_type: PyNodeType) -> PyClassInitializer<Self> {
         PyClassInitializer::from(PyMeshLoader::new(node_type))
             .add_subclass(Self(CachedMeshLoader::new(node_type.into())))
+    }
+
+    /// The cached BVH model of `filename` while the file is unchanged, else loads it.
+    ///
+    /// Each call returns a new Python object; the vertex and triangle arrays are shared
+    /// with the cache until either side changes them.
+    #[pyo3(signature = (filename, scale = [1.0; 3]))]
+    fn load(
+        mut slf: PyRefMut<'_, Self>,
+        filename: PathBuf,
+        scale: [f64; 3],
+    ) -> PyResult<Py<PyAny>> {
+        let model = slf.0.load(filename, &vec3(scale)).map_err(load_error)?;
+        wrap(slf.py(), (*model).clone())
     }
 }
 

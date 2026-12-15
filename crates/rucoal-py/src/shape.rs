@@ -59,7 +59,7 @@ pub(crate) struct PyCollisionGeometry;
 pub(crate) struct PyShapeBase;
 
 /// Initializer of a shape class with its `ShapeBase` and `CollisionGeometry` bases.
-fn shape_init<T: PyClass<BaseType = PyShapeBase>>(shape: T) -> PyClassInitializer<T> {
+pub(crate) fn shape_init<T: PyClass<BaseType = PyShapeBase>>(shape: T) -> PyClassInitializer<T> {
     PyClassInitializer::from(PyCollisionGeometry)
         .add_subclass(PyShapeBase)
         .add_subclass(shape)
