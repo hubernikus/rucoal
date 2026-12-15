@@ -4,14 +4,14 @@ build-backend = "maturin"
 
 [project]
 name = "rucoal"
-description = "Rust port of the coal collision detection library"
+description = "Collision detection and distance computation library"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dynamic = ["version"]
 
 [dependency-groups]
-# coal is pinned: it is the reference the end-to-end tests compare against.
+# Pinned reference for the parity tests.
 dev = ["coal==3.0.3", "maturin>=1,<2", "pytest>=8", "ruff>=0.14", "ty>=0.0.1"]
 
 [tool.maturin]
@@ -41,9 +41,9 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "python/rucoal/_rucoal.pyi" = [
-    "N801", # class names mirror coal's Python API (NODE_TYPE)
-    "N802", # method names mirror coal's Python API (getNodeType)
-    "N815", # attribute names mirror coal's Python API (halfSide)
+    "N801", # class names mirror the reference Python API (NODE_TYPE)
+    "N802", # method names mirror the reference Python API (getNodeType)
+    "N815", # attribute names mirror the reference Python API (halfSide)
 ]
 "python/tests/**" = [
     "S101",   # pytest asserts

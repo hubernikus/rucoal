@@ -1,8 +1,6 @@
 //! Requests, results and contacts of collision and distance queries.
 //!
-//! Port of coal `include/coal/collision_data.h`, `src/collision_data.cpp`
-//! and `CPUTimes` of `include/coal/timings.h`.
-//! The `o1`/`o2` geometry pointers of coal are left out until `CollisionGeometry` is ported.
+//! The `o1`/`o2` geometry pointers are left out until `CollisionGeometry` is ported.
 
 use std::ops::{BitAnd, BitOr, BitXor, Not};
 
@@ -16,14 +14,14 @@ use crate::narrowphase::narrowphase_defaults::{
     GJK_DEFAULT_TOLERANCE,
 };
 
-/// Marks an unset primitive index in [`Contact`] and [`DistanceResult`] (coal `NONE`).
+/// Marks an unset primitive index in [`Contact`] and [`DistanceResult`].
 pub const NONE: i32 = -1;
 
 fn nan_vec() -> Vec3s {
     Vec3s::repeat(f64::NAN)
 }
 
-/// CPU times of a query in microseconds (coal `CPUTimes`, `timings.h`).
+/// CPU times of a query in microseconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CpuTimes {
     /// Wall time in microseconds.
@@ -41,7 +39,7 @@ impl CpuTimes {
     }
 }
 
-/// Contact between two primitives (coal `Contact`).
+/// Contact between two primitives.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Contact {
     /// Primitive index in the first object, or [`NONE`].
@@ -111,12 +109,12 @@ impl Contact {
     }
 }
 
-/// Options shared by collision and distance requests (coal `QueryRequest`).
+/// Options shared by collision and distance requests.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QueryRequest {
     /// Initial guess of GJK.
     pub gjk_initial_guess: GjkInitialGuess,
-    /// Deprecated in coal: use `gjk_initial_guess` instead.
+    /// Deprecated: use `gjk_initial_guess` instead.
     pub enable_cached_gjk_guess: bool,
     /// Cached GJK direction, updated by [`QueryRequest::update_guess`].
     pub cached_gjk_guess: Vec3s,
@@ -172,7 +170,7 @@ impl QueryRequest {
     }
 }
 
-/// Output shared by collision and distance results (coal `QueryResult`).
+/// Output shared by collision and distance results.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QueryResult {
     /// GJK direction to warm-start the next query.
@@ -193,14 +191,14 @@ impl Default for QueryResult {
     }
 }
 
-/// Bit flags of a collision request (coal `CollisionRequestFlag`).
+/// Bit flags of a collision request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CollisionRequestFlag(pub i32);
 
 impl CollisionRequestFlag {
     /// Compute contacts.
     pub const CONTACT: Self = Self(0x00001);
-    /// Compute a distance lower bound (deprecated in coal: always computed).
+    /// Compute a distance lower bound (deprecated: always computed).
     pub const DISTANCE_LOWER_BOUND: Self = Self(0x00002);
     /// No request.
     pub const NO_REQUEST: Self = Self(0x01000);
@@ -238,7 +236,7 @@ impl Not for CollisionRequestFlag {
     }
 }
 
-/// Collision query options (coal `CollisionRequest`).
+/// Collision query options.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CollisionRequest {
     /// Options shared with distance requests.
@@ -247,7 +245,7 @@ pub struct CollisionRequest {
     pub num_max_contacts: usize,
     /// Compute contact points.
     pub enable_contact: bool,
-    /// Deprecated in coal: a lower bound on the distance is always computed.
+    /// Deprecated: a lower bound on the distance is always computed.
     pub enable_distance_lower_bound: bool,
     /// Distance below which objects count as colliding, in metres.
     pub security_margin: f64,
@@ -281,14 +279,14 @@ impl CollisionRequest {
         }
     }
 
-    /// True once `result` holds `num_max_contacts` contacts (coal `src/collision_data.cpp`).
+    /// True once `result` holds `num_max_contacts` contacts.
     #[must_use]
     pub fn is_satisfied(&self, result: &CollisionResult) -> bool {
         result.is_collision() && self.num_max_contacts <= result.num_contacts()
     }
 }
 
-/// Collision query output (coal `CollisionResult`).
+/// Collision query output.
 #[derive(Clone, Debug)]
 pub struct CollisionResult {
     /// Output shared with distance results.
@@ -342,7 +340,7 @@ impl CollisionResult {
         self.contacts.len()
     }
 
-    /// Contact `i`, or the last one if `i` is out of range, as coal does.
+    /// Contact `i`, or the last one if `i` is out of range.
     ///
     /// # Errors
     /// [`Error::InvalidArgument`] if there are no contacts.
@@ -353,7 +351,7 @@ impl CollisionResult {
             .ok_or(NO_CONTACT)
     }
 
-    /// Replaces contact `i`, or the last one if `i` is out of range, as coal does.
+    /// Replaces contact `i`, or the last one if `i` is out of range.
     ///
     /// # Errors
     /// [`Error::InvalidArgument`] if there are no contacts.
@@ -380,7 +378,7 @@ impl CollisionResult {
 }
 
 /// Compares contacts, lower bound, nearest points and normal, not the cached guesses
-/// or timings, as coal's `operator==`.
+/// or timings.
 impl PartialEq for CollisionResult {
     fn eq(&self, other: &Self) -> bool {
         self.contacts == other.contacts
@@ -391,7 +389,7 @@ impl PartialEq for CollisionResult {
 }
 
 /// Lowers the distance lower bound of `res` to `sqrt(sqr_dist_lower_bound)` unless it
-/// already shows a collision (coal `internal::updateDistanceLowerBoundFromBV`).
+/// already shows a collision.
 pub fn update_distance_lower_bound_from_bv(res: &mut CollisionResult, sqr_dist_lower_bound: f64) {
     if res.distance_lower_bound <= 0.0 {
         return;
@@ -403,7 +401,7 @@ pub fn update_distance_lower_bound_from_bv(res: &mut CollisionResult, sqr_dist_l
 }
 
 /// Lowers the distance lower bound of `res` to `distance` and stores its nearest points
-/// and normal (coal `internal::updateDistanceLowerBoundFromLeaf`).
+/// and normal.
 pub fn update_distance_lower_bound_from_leaf(
     res: &mut CollisionResult,
     distance: f64,
@@ -418,12 +416,12 @@ pub fn update_distance_lower_bound_from_leaf(
     }
 }
 
-/// Distance query options (coal `DistanceRequest`).
+/// Distance query options.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DistanceRequest {
     /// Options shared with collision requests.
     pub query: QueryRequest,
-    /// Deprecated in coal: nearest points are always computed.
+    /// Deprecated: nearest points are always computed.
     pub enable_nearest_points: bool,
     /// Compute the signed distance (penetration depth) when colliding.
     pub enable_signed_distance: bool,
@@ -457,14 +455,14 @@ impl DistanceRequest {
         }
     }
 
-    /// True once the objects are found colliding (coal `src/collision_data.cpp`).
+    /// True once the objects are found colliding.
     #[must_use]
     pub fn is_satisfied(&self, result: &DistanceResult) -> bool {
         result.min_distance <= 0.0
     }
 }
 
-/// Distance query output (coal `DistanceResult`).
+/// Distance query output.
 #[derive(Clone, Copy, Debug)]
 pub struct DistanceResult {
     /// Output shared with collision results.
@@ -551,7 +549,7 @@ impl DistanceResult {
     }
 }
 
-/// Compares the distance data, not the cached guesses or timings, as coal's `operator==`.
+/// Compares the distance data, not the cached guesses or timings.
 impl PartialEq for DistanceResult {
     fn eq(&self, other: &Self) -> bool {
         self.min_distance == other.min_distance

@@ -1,8 +1,6 @@
 //! Primitive shapes as plain data.
 //!
-//! Port of coal `include/coal/shape/geometric_shapes.h` and the constructors of
-//! `src/shape/geometric_shapes.cpp`.
-//! Shapes hold only their own data plus [`ShapeBase`]; the cached AABB of coal's
+//! Shapes hold only their own data plus [`ShapeBase`]; the cached AABB of the
 //! `CollisionGeometry` base belongs to the collision object, not to the shape.
 
 use std::sync::Arc;
@@ -11,7 +9,7 @@ use crate::Error;
 use crate::collision::{NodeType, ObjectType};
 use crate::math::Vec3s;
 
-/// Data every shape has (coal `ShapeBase`).
+/// Data every shape has.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ShapeBase {
     swept_sphere_radius: f64,
@@ -39,15 +37,15 @@ impl ShapeBase {
     }
 }
 
-/// Behaviour shared by all shapes (coal's virtual `ShapeBase` interface).
+/// Behaviour shared by all shapes.
 pub trait Shape {
     /// The common shape data.
     fn base(&self) -> &ShapeBase;
 
-    /// Shape type tag (coal `getNodeType`).
+    /// Shape type tag.
     fn node_type(&self) -> NodeType;
 
-    /// Object type tag, always [`ObjectType::Geom`] (coal `getObjectType`).
+    /// Object type tag, always [`ObjectType::Geom`].
     fn object_type(&self) -> ObjectType {
         ObjectType::Geom
     }
@@ -80,7 +78,7 @@ impl_shape!(
     Plane => GeomPlane,
 );
 
-/// Triangle given by its three vertices (coal `TriangleP`).
+/// Triangle given by its three vertices.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TriangleP {
     /// Common shape data.
@@ -106,7 +104,7 @@ impl TriangleP {
     }
 }
 
-/// Box centred at the origin (coal `Box`).
+/// Box centred at the origin.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Box {
     /// Common shape data.
@@ -136,7 +134,7 @@ impl Box {
     }
 }
 
-/// Sphere centred at the origin (coal `Sphere`).
+/// Sphere centred at the origin.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sphere {
     /// Common shape data.
@@ -156,7 +154,7 @@ impl Sphere {
     }
 }
 
-/// Axis-aligned ellipsoid centred at the origin (coal `Ellipsoid`).
+/// Axis-aligned ellipsoid centred at the origin.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ellipsoid {
     /// Common shape data.
@@ -182,7 +180,7 @@ impl Ellipsoid {
     }
 }
 
-/// Capsule along z centred at the origin (coal `Capsule`).
+/// Capsule along z centred at the origin.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Capsule {
     /// Common shape data.
@@ -205,7 +203,7 @@ impl Capsule {
     }
 }
 
-/// Cone along z centred at the origin, apex at `+half_length` (coal `Cone`).
+/// Cone along z centred at the origin, apex at `+half_length`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Cone {
     /// Common shape data.
@@ -228,7 +226,7 @@ impl Cone {
     }
 }
 
-/// Cylinder along z centred at the origin (coal `Cylinder`).
+/// Cylinder along z centred at the origin.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Cylinder {
     /// Common shape data.
@@ -251,11 +249,10 @@ impl Cylinder {
     }
 }
 
-/// Indices of the neighbours of a convex vertex (coal `ConvexBase::Neighbors`).
+/// Indices of the neighbours of a convex vertex.
 pub type Neighbors = Vec<u32>;
 
-/// Points and vertex indices that warm-start the support function
-/// (coal `ConvexBase::SupportWarmStartPolytope`).
+/// Points and vertex indices that warm-start the support function.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SupportWarmStartPolytope {
     /// Support points.
@@ -264,7 +261,7 @@ pub struct SupportWarmStartPolytope {
     pub indices: Vec<i32>,
 }
 
-/// Convex polytope (coal `ConvexBase`).
+/// Convex polytope.
 ///
 /// Data only: building it (`initialize`, `convexHull`, support warm starts) comes
 /// with the convex hull and support function tracks.
@@ -297,8 +294,7 @@ impl ConvexBase {
     pub const NUM_SUPPORT_WARM_STARTS: usize = 14;
 }
 
-/// Normalises `(n, d)`, or falls back to `x = 0` for a zero normal
-/// (coal `Halfspace::unitNormalTest`, `Plane::unitNormalTest`).
+/// Normalises `(n, d)`, or falls back to `x = 0` for a zero normal.
 fn unit_normal(n: Vec3s, d: f64) -> (Vec3s, f64) {
     let l = n.norm();
     if l > 0.0 {
@@ -309,7 +305,7 @@ fn unit_normal(n: Vec3s, d: f64) -> (Vec3s, f64) {
     }
 }
 
-/// Half-space `n . x <= d` (coal `Halfspace`).
+/// Half-space `n . x <= d`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Halfspace {
     /// Common shape data.
@@ -348,7 +344,7 @@ impl Halfspace {
     }
 }
 
-/// Plane `n . x = d` (coal `Plane`).
+/// Plane `n . x = d`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plane {
     /// Common shape data.

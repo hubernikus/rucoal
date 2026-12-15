@@ -44,11 +44,11 @@ py_enum!(PyNodeType = NodeType, "NODE_TYPE" {
     HfObbrss = "HF_OBBRSS",
 });
 
-/// Python `CollisionGeometry`, base of every geometry class as in coal; not constructible.
+/// Python `CollisionGeometry`, base of every geometry class; not constructible.
 #[pyclass(name = "CollisionGeometry", module = "rucoal", subclass)]
 pub(crate) struct PyCollisionGeometry;
 
-/// Python `ShapeBase`, base of every shape class as in coal; not constructible.
+/// Python `ShapeBase`, base of every shape class; not constructible.
 #[pyclass(name = "ShapeBase", module = "rucoal", extends = PyCollisionGeometry, subclass)]
 pub(crate) struct PyShapeBase;
 
@@ -215,7 +215,7 @@ shape_class!(PyEllipsoid = Ellipsoid, "Ellipsoid", new(args) {
     }
 });
 
-/// Capsule, cone and cylinder share coal's `(radius, lz)` interface.
+/// Capsule, cone and cylinder share the `(radius, lz)` interface.
 macro_rules! radius_length_class {
     ($py:ident = $rust:ident, $name:literal) => {
         shape_class!($py = $rust, $name, new(args) {
@@ -252,7 +252,7 @@ radius_length_class!(PyCapsule = Capsule, "Capsule");
 radius_length_class!(PyCone = Cone, "Cone");
 radius_length_class!(PyCylinder = Cylinder, "Cylinder");
 
-/// Halfspace and plane share coal's `(n, d)` interface.
+/// Halfspace and plane share the `(n, d)` interface.
 macro_rules! normal_offset_class {
     ($py:ident = $rust:ident, $name:literal) => {
         shape_class!($py = $rust, $name, new(args) {

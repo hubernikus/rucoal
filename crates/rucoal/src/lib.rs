@@ -1,5 +1,4 @@
-//! Rust port of [coal](https://github.com/coal-library/coal), a collision detection
-//! and distance computation library.
+//! Collision detection and distance computation library.
 //!
 //! All lengths are in metres.
 
@@ -15,10 +14,10 @@ pub mod traversal;
 
 use std::fmt;
 
-/// Error for invalid arguments, where coal throws `std::invalid_argument`.
+/// Error for invalid arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// An argument is out of its valid range; the message is coal's.
+    /// An argument is out of its valid range; the message says which and why.
     InvalidArgument(&'static str),
 }
 

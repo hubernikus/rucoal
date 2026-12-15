@@ -1,8 +1,6 @@
 //! Object and node type tags.
-//!
-//! Port of the enums of coal `include/coal/collision_object.h`.
 
-/// Kind of collision object (coal `OBJECT_TYPE`).
+/// Kind of collision object.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ObjectType {
     /// Unknown (`OT_UNKNOWN`).
@@ -18,7 +16,7 @@ pub enum ObjectType {
     HField,
 }
 
-/// Bounding volume or shape type of a node (coal `NODE_TYPE`).
+/// Bounding volume or shape type of a node.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum NodeType {
     /// `BV_UNKNOWN`.

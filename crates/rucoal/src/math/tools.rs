@@ -1,17 +1,14 @@
 //! Small linear algebra helpers.
-//!
-//! Port of coal `include/coal/internal/tools.h`.
 
 use super::{Matrix3s, Vec3s};
 
-/// Scalar triple product `x . (y x z)` (coal `triple`).
+/// Scalar triple product `x . (y x z)`.
 #[must_use]
 pub fn triple(x: &Vec3s, y: &Vec3s, z: &Vec3s) -> f64 {
     x.dot(&y.cross(z))
 }
 
-/// Two unit vectors `(u, v)` orthogonal to the unit vector `w`
-/// (coal `generateCoordinateSystem`).
+/// Two unit vectors `(u, v)` orthogonal to the unit vector `w`.
 #[must_use]
 pub fn generate_coordinate_system(w: &Vec3s) -> (Vec3s, Vec3s) {
     let mut u = Vec3s::zeros();
@@ -36,7 +33,7 @@ pub fn generate_coordinate_system(w: &Vec3s) -> (Vec3s, Vec3s) {
     (u, v)
 }
 
-/// Pose of frame 2 in frame 1 as `(R1^T R2, R1^T (t2 - t1))` (coal `relativeTransform`).
+/// Pose of frame 2 in frame 1 as `(R1^T R2, R1^T (t2 - t1))`.
 #[must_use]
 pub fn relative_transform(
     r1: &Matrix3s,
@@ -47,13 +44,13 @@ pub fn relative_transform(
     (r1.transpose() * r2, r1.transpose() * (t2 - t1))
 }
 
-/// Eigenvalues and eigenvectors of a symmetric 3x3 matrix by Jacobi rotations (coal `eigen`).
+/// Eigenvalues and eigenvectors of a symmetric 3x3 matrix by Jacobi rotations.
 ///
-/// Returns `(dout, vout)` as coal fills them: `vout[i]` is row `i` of the eigenvector matrix,
+/// Returns `(dout, vout)`: `vout[i]` is row `i` of the eigenvector matrix,
 /// whose columns are the eigenvectors of the values in `dout`.
-/// Returns `None` where coal prints "too many iterations" and leaves its outputs unset.
+/// Returns `None` if the iterations do not converge.
 #[must_use]
-#[expect(clippy::many_single_char_names, reason = "keeps coal's variable names")]
+#[expect(clippy::many_single_char_names, reason = "classic Jacobi names")]
 pub fn eigen(m: &Matrix3s) -> Option<([f64; 3], [Vec3s; 3])> {
     const N: usize = 3;
     let mut r = *m;
@@ -75,15 +72,15 @@ pub fn eigen(m: &Matrix3s) -> Option<([f64; 3], [Vec3s; 3])> {
         for ip in 0..N {
             for iq in ip + 1..N {
                 let g = 100.0 * r[(ip, iq)].abs();
-                // Exact float comparisons are coal's test for "g is negligible".
-                #[expect(clippy::float_cmp, reason = "coal's negligibility test")]
+                // Exact float comparisons test whether `g` is negligible at f64 precision.
+                #[expect(clippy::float_cmp, reason = "exact negligibility test")]
                 let negligible =
                     i > 3 && d[ip].abs() + g == d[ip].abs() && d[iq].abs() + g == d[iq].abs();
                 if negligible {
                     r[(ip, iq)] = 0.0;
                 } else if r[(ip, iq)].abs() > tresh {
                     let mut h = d[iq] - d[ip];
-                    #[expect(clippy::float_cmp, reason = "coal's negligibility test")]
+                    #[expect(clippy::float_cmp, reason = "exact negligibility test")]
                     let t = if h.abs() + g == h.abs() {
                         r[(ip, iq)] / h
                     } else {

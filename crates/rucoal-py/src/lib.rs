@@ -1,7 +1,7 @@
 //! Python bindings of rucoal, imported as `rucoal._rucoal`.
 //!
 //! One file per area, each with a `register` function called from the module init below.
-//! Classes and methods carry coal's Python names so tests can run the same code on both.
+//! Classes and methods keep the reference Python API names for API compatibility.
 
 use pyo3::PyClass;
 use pyo3::exceptions::{PyDeprecationWarning, PyTypeError, PyValueError};
@@ -13,7 +13,7 @@ macro_rules! py_enum {
     ($py:ident = $rust:ident, $name:literal { $($variant:ident = $pyname:literal),* $(,)? }) => {
         #[pyclass(name = $name, module = "rucoal", eq, eq_int, frozen, from_py_object)]
         #[derive(Clone, Copy, PartialEq, Eq)]
-        // Variant names mirror coal's, which may share a postfix.
+        // Variant names are kept for API compatibility and may share a postfix.
         #[allow(clippy::enum_variant_names)]
         pub(crate) enum $py {
             $(
@@ -78,7 +78,7 @@ fn value_error(e: rucoal::Error) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
-/// Emits a `DeprecationWarning` like coal does for deprecated attributes.
+/// Emits a `DeprecationWarning` for deprecated attributes.
 fn deprecated(py: Python<'_>, msg: &std::ffi::CStr) -> PyResult<()> {
     PyErr::warn(py, &py.get_type::<PyDeprecationWarning>(), msg, 1)
 }
