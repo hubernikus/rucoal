@@ -1273,7 +1273,8 @@ impl Epa {
         }
         self.normal = normal;
         self.depth = 0.0;
-        self.result = vec![gjk.store_v[gjk.simplices[sidx].vertex[0]]];
+        self.result.clear();
+        self.result.push(gjk.store_v[gjk.simplices[sidx].vertex[0]]);
         self.status
     }
 
@@ -1367,7 +1368,9 @@ impl Epa {
         }
         self.normal = outer.n;
         self.depth = outer.d + shape.swept_sphere_radius[0] + shape.swept_sphere_radius[1];
-        self.result = outer.vertex_id.iter().map(|&i| self.sv_store[i]).collect();
+        self.result.clear();
+        self.result
+            .extend(outer.vertex_id.iter().map(|&i| self.sv_store[i]));
         self.status
     }
 
