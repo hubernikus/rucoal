@@ -100,3 +100,10 @@ def test_convex_hull_errors() -> None:
         rucoal.ConvexBase.convexHull(CUBE[:4], MERGE)
     with pytest.raises(ValueError, match="Qt"):
         rucoal.ConvexBase.convexHull(CUBE, KEEP, "")
+
+
+def test_equality() -> None:
+    """Convexes with the same data are equal; other shapes are not."""
+    assert tetra() == tetra()
+    assert tetra() != rucoal.Convex()
+    assert tetra() != rucoal.Sphere(1.0)

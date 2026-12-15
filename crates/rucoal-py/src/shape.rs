@@ -337,7 +337,7 @@ fn rows(m: &Matrix3s) -> [[f64; 3]; 3] {
     std::array::from_fn(|i| std::array::from_fn(|j| m[(i, j)]))
 }
 
-/// Element `i` of `items`, or Python's `IndexError` as coal raises it.
+/// Element `i` of the first `count` items, or Python's `IndexError` beyond them.
 fn item<T: Copy>(items: Option<&Arc<Vec<T>>>, count: u32, i: usize) -> PyResult<T> {
     match items {
         Some(items) if i < count as usize => Ok(items[i]),
@@ -443,7 +443,7 @@ impl PyConvexBase {
     /// Hull of `points`: a `Convex` with `keepTri`, else a `ConvexBase`.
     #[staticmethod]
     #[pyo3(name = "convexHull", signature = (points, keepTri, qhullCommand = None))]
-    #[expect(non_snake_case, reason = "coal's argument names")]
+    #[expect(non_snake_case, reason = "argument names of the Python API")]
     fn convex_hull(
         py: Python<'_>,
         points: Vec<[f64; 3]>,
@@ -460,6 +460,14 @@ impl PyConvexBase {
         } else {
             Bound::new(py, init)?.into_any().unbind()
         })
+    }
+
+    /// Equal points, neighbours, planes, centre, support warm starts and swept-sphere
+    /// radius; the polygons are not compared.
+    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
+        other
+            .cast::<Self>()
+            .is_ok_and(|o| o.borrow().0.base == self.0.base)
     }
 
     #[pyo3(name = "clone")]

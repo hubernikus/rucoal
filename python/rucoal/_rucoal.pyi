@@ -152,8 +152,8 @@ class ConvexBase(ShapeBase):
     @staticmethod
     def convexHull(
         points: Sequence[Vec3],
-        keepTri: bool,  # noqa: N803 -- coal's argument name
-        qhullCommand: str | None = None,  # noqa: N803 -- coal's argument name
+        keepTri: bool,  # noqa: N803 -- argument name of the Python API
+        qhullCommand: str | None = None,  # noqa: N803 -- argument name of the Python API
     ) -> ConvexBase: ...
     def computeVolume(self) -> float: ...
     def computeCOM(self) -> list[float]: ...
