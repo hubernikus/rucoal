@@ -26,6 +26,14 @@ class Transform3s:
     def __mul__(self, other: Transform3s) -> Transform3s: ...
     def __imul__(self, other: Transform3s) -> Self: ...
 
+class Triangle:
+    def __init__(self, *args: Triangle | int) -> None: ...
+    def __getitem__(self, i: int) -> int: ...
+    def __setitem__(self, i: int, v: int) -> None: ...
+    def set(self, p1: int, p2: int, p3: int) -> None: ...
+    @staticmethod
+    def size() -> int: ...
+
 # ---------------------------------------------------------------- shape.rs
 
 @final
@@ -63,53 +71,57 @@ class NODE_TYPE:
     HF_OBBRSS: ClassVar[NODE_TYPE]
     def __int__(self) -> int: ...
 
-# Methods of coal's ShapeBase that every shape class has; not a runtime class.
-class _ShapeBase:
+# Base of every geometry class, as in coal; not constructible.
+class CollisionGeometry: ...
+
+# Base of every shape class, as in coal; not constructible.
+# The methods are defined on each shape class.
+class ShapeBase(CollisionGeometry):
     def getSweptSphereRadius(self) -> float: ...
     def setSweptSphereRadius(self, radius: float) -> None: ...
     def getNodeType(self) -> NODE_TYPE: ...
     def getObjectType(self) -> OBJECT_TYPE: ...
     def clone(self) -> Self: ...
 
-class TriangleP(_ShapeBase):
+class TriangleP(ShapeBase):
     a: list[float]
     b: list[float]
     c: list[float]
     def __init__(self, *args: TriangleP | Vec3) -> None: ...
 
-class Box(_ShapeBase):
+class Box(ShapeBase):
     halfSide: list[float]
     def __init__(self, *args: Box | Vec3 | float) -> None: ...
 
-class Sphere(_ShapeBase):
+class Sphere(ShapeBase):
     radius: float
     def __init__(self, *args: Sphere | float) -> None: ...
 
-class Ellipsoid(_ShapeBase):
+class Ellipsoid(ShapeBase):
     radii: list[float]
     def __init__(self, *args: Ellipsoid | Vec3 | float) -> None: ...
 
-class Capsule(_ShapeBase):
+class Capsule(ShapeBase):
     radius: float
     halfLength: float
     def __init__(self, *args: Capsule | float) -> None: ...
 
-class Cone(_ShapeBase):
+class Cone(ShapeBase):
     radius: float
     halfLength: float
     def __init__(self, *args: Cone | float) -> None: ...
 
-class Cylinder(_ShapeBase):
+class Cylinder(ShapeBase):
     radius: float
     halfLength: float
     def __init__(self, *args: Cylinder | float) -> None: ...
 
-class Halfspace(_ShapeBase):
+class Halfspace(ShapeBase):
     n: list[float]
     d: float
     def __init__(self, *args: Halfspace | Vec3 | float) -> None: ...
 
-class Plane(_ShapeBase):
+class Plane(ShapeBase):
     n: list[float]
     d: float
     def __init__(self, *args: Plane | Vec3 | float) -> None: ...
@@ -150,7 +162,10 @@ class CollisionRequestFlag:
     NO_REQUEST: ClassVar[CollisionRequestFlag]
     def __int__(self) -> int: ...
 
-@final
+CONTACT: CollisionRequestFlag
+DISTANCE_LOWER_BOUND: CollisionRequestFlag
+NO_REQUEST: CollisionRequestFlag
+
 class CPUTimes:
     @property
     def wall(self) -> float: ...
@@ -158,6 +173,7 @@ class CPUTimes:
     def user(self) -> float: ...
     @property
     def system(self) -> float: ...
+    def clear(self) -> None: ...
 
 class Contact:
     b1: int
@@ -184,6 +200,7 @@ class _QueryRequest:
     epa_max_iterations: int
     epa_tolerance: float
     enable_timings: bool
+    def updateGuess(self, result: CollisionResult | DistanceResult) -> None: ...
 
 # Attributes of coal's QueryResult base; not a runtime class.
 class _QueryResult:
@@ -235,3 +252,13 @@ class DistanceResult(_QueryResult):
     def getNearestPoint1(self) -> list[float]: ...
     def getNearestPoint2(self) -> list[float]: ...
     def clear(self) -> None: ...
+
+# ---------------------------------------------------------------- bv.rs
+
+# ---------------------------------------------------------------- gjk.rs
+
+# ---------------------------------------------------------------- bvh.rs
+
+# ---------------------------------------------------------------- mesh_loader.rs
+
+# ---------------------------------------------------------------- broadphase.rs

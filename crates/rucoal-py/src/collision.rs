@@ -55,8 +55,8 @@ pub(crate) enum PyCollisionRequestFlag {
     NoRequest = 0x01000,
 }
 
-/// Python `CPUTimes`; read-only like coal's.
-#[pyclass(name = "CPUTimes", module = "rucoal", frozen)]
+/// Python `CPUTimes`; read-only like coal's except for `clear`.
+#[pyclass(name = "CPUTimes", module = "rucoal")]
 pub(crate) struct PyCpuTimes(CpuTimes);
 
 #[pymethods]
@@ -74,6 +74,10 @@ impl PyCpuTimes {
     #[getter]
     const fn system(&self) -> f64 {
         self.0.system
+    }
+
+    fn clear(&mut self) {
+        self.0.clear();
     }
 }
 
@@ -289,6 +293,17 @@ macro_rules! query_request_class {
             #[setter]
             const fn set_enable_timings(&mut self, v: bool) {
                 self.0.query.enable_timings = v;
+            }
+
+            /// Takes the cached guesses of a `CollisionResult` or `DistanceResult`.
+            #[pyo3(name = "updateGuess")]
+            fn update_guess(&mut self, result: &Bound<'_, PyAny>) -> PyResult<()> {
+                let query = match result.cast::<PyCollisionResult>() {
+                    Ok(r) => r.borrow().0.query,
+                    Err(_) => result.cast::<PyDistanceResult>()?.borrow().0.query,
+                };
+                self.0.query.update_guess(&query);
+                Ok(())
             }
 
             $($methods)*
@@ -597,10 +612,18 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyGjkConvergenceCriterion>()?;
     m.add_class::<PyGjkConvergenceCriterionType>()?;
     m.add_class::<PyCollisionRequestFlag>()?;
+    // coal's enum exports its values to the module.
+    m.add("CONTACT", PyCollisionRequestFlag::Contact)?;
+    m.add(
+        "DISTANCE_LOWER_BOUND",
+        PyCollisionRequestFlag::DistanceLowerBound,
+    )?;
+    m.add("NO_REQUEST", PyCollisionRequestFlag::NoRequest)?;
     m.add_class::<PyCpuTimes>()?;
     m.add_class::<PyContact>()?;
     m.add_class::<PyCollisionRequest>()?;
     m.add_class::<PyCollisionResult>()?;
     m.add_class::<PyDistanceRequest>()?;
-    m.add_class::<PyDistanceResult>()
+    m.add_class::<PyDistanceResult>()?;
+    Ok(())
 }

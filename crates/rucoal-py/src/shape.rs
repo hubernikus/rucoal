@@ -1,5 +1,6 @@
 //! Bindings of `rucoal::shape`.
 
+use pyo3::PyClass;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 use rucoal::collision::{NodeType, ObjectType};
@@ -43,15 +44,41 @@ py_enum!(PyNodeType = NodeType, "NODE_TYPE" {
     HfObbrss = "HF_OBBRSS",
 });
 
-/// Defines a Python shape class with coal's `ShapeBase` methods plus `methods`.
+/// Python `CollisionGeometry`, base of every geometry class as in coal; not constructible.
+#[pyclass(name = "CollisionGeometry", module = "rucoal", subclass)]
+pub(crate) struct PyCollisionGeometry;
+
+/// Python `ShapeBase`, base of every shape class as in coal; not constructible.
+#[pyclass(name = "ShapeBase", module = "rucoal", extends = PyCollisionGeometry, subclass)]
+pub(crate) struct PyShapeBase;
+
+/// Initializer of a shape class with its `ShapeBase` and `CollisionGeometry` bases.
+fn shape_init<T: PyClass<BaseType = PyShapeBase>>(shape: T) -> PyClassInitializer<T> {
+    PyClassInitializer::from(PyCollisionGeometry)
+        .add_subclass(PyShapeBase)
+        .add_subclass(shape)
+}
+
+/// Defines a Python shape class extending `ShapeBase`, with coal's `ShapeBase` methods,
+/// the copy constructor, the constructor overloads in `new` and `methods`.
 macro_rules! shape_class {
-    ($py:ident = $rust:ident, $name:literal, { $($methods:tt)* }) => {
-        #[pyclass(name = $name, module = "rucoal", eq)]
+    ($py:ident = $rust:ident, $name:literal, new($args:ident) $new:block, { $($methods:tt)* }) => {
+        #[pyclass(name = $name, module = "rucoal", extends = PyShapeBase, eq)]
         #[derive(Clone, PartialEq)]
         pub(crate) struct $py(pub(crate) $rust);
 
         #[pymethods]
         impl $py {
+            #[new]
+            #[pyo3(signature = (*args))]
+            fn new($args: &Bound<'_, PyTuple>) -> PyResult<PyClassInitializer<Self>> {
+                let shape = match copy_arg::<Self>($args)? {
+                    Some(copy) => copy,
+                    None => Self($new),
+                };
+                Ok(shape_init(shape))
+            }
+
             #[pyo3(name = "getSweptSphereRadius")]
             fn get_swept_sphere_radius(&self) -> f64 {
                 self.0.base.swept_sphere_radius()
@@ -73,8 +100,8 @@ macro_rules! shape_class {
             }
 
             #[pyo3(name = "clone")]
-            fn py_clone(&self) -> Self {
-                self.clone()
+            fn py_clone<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, Self>> {
+                Bound::new(py, shape_init(self.clone()))
             }
 
             $($methods)*
@@ -82,25 +109,17 @@ macro_rules! shape_class {
     };
 }
 
-shape_class!(PyTriangleP = TriangleP, "TriangleP", {
-    /// `()`, `(a, b, c)` or `(other)`.
-    #[new]
-    #[pyo3(signature = (*args))]
-    fn new(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
-        if let Some(copy) = copy_arg::<Self>(args)? {
-            return Ok(copy);
-        }
-        Ok(Self(match args.len() {
-            0 => TriangleP::default(),
-            3 => TriangleP::new(
-                vec3(args.get_item(0)?.extract()?),
-                vec3(args.get_item(1)?.extract()?),
-                vec3(args.get_item(2)?.extract()?),
-            ),
-            _ => return Err(no_overload("TriangleP", args)),
-        }))
+shape_class!(PyTriangleP = TriangleP, "TriangleP", new(args) {
+    match args.len() {
+        0 => TriangleP::default(),
+        3 => TriangleP::new(
+            vec3(args.get_item(0)?.extract()?),
+            vec3(args.get_item(1)?.extract()?),
+            vec3(args.get_item(2)?.extract()?),
+        ),
+        _ => return Err(no_overload("TriangleP", args)),
     }
-
+}, {
     #[getter]
     fn a(&self) -> [f64; 3] {
         list3(&self.0.a)
@@ -132,26 +151,18 @@ shape_class!(PyTriangleP = TriangleP, "TriangleP", {
     }
 });
 
-shape_class!(PyBox = Box, "Box", {
-    /// `()`, `(x, y, z)`, `(side)` or `(other)`.
-    #[new]
-    #[pyo3(signature = (*args))]
-    fn new(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
-        if let Some(copy) = copy_arg::<Self>(args)? {
-            return Ok(copy);
-        }
-        Ok(Self(match args.len() {
-            0 => Box::default(),
-            1 => Box::from_side(&vec3(args.get_item(0)?.extract()?)),
-            3 => Box::new(
-                args.get_item(0)?.extract()?,
-                args.get_item(1)?.extract()?,
-                args.get_item(2)?.extract()?,
-            ),
-            _ => return Err(no_overload("Box", args)),
-        }))
+shape_class!(PyBox = Box, "Box", new(args) {
+    match args.len() {
+        0 => Box::default(),
+        1 => Box::from_side(&vec3(args.get_item(0)?.extract()?)),
+        3 => Box::new(
+            args.get_item(0)?.extract()?,
+            args.get_item(1)?.extract()?,
+            args.get_item(2)?.extract()?,
+        ),
+        _ => return Err(no_overload("Box", args)),
     }
-
+}, {
     #[getter(halfSide)]
     fn half_side(&self) -> [f64; 3] {
         list3(&self.0.half_side)
@@ -163,21 +174,13 @@ shape_class!(PyBox = Box, "Box", {
     }
 });
 
-shape_class!(PySphere = Sphere, "Sphere", {
-    /// `()`, `(radius)` or `(other)`.
-    #[new]
-    #[pyo3(signature = (*args))]
-    fn new(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
-        if let Some(copy) = copy_arg::<Self>(args)? {
-            return Ok(copy);
-        }
-        Ok(Self(match args.len() {
-            0 => Sphere::default(),
-            1 => Sphere::new(args.get_item(0)?.extract()?),
-            _ => return Err(no_overload("Sphere", args)),
-        }))
+shape_class!(PySphere = Sphere, "Sphere", new(args) {
+    match args.len() {
+        0 => Sphere::default(),
+        1 => Sphere::new(args.get_item(0)?.extract()?),
+        _ => return Err(no_overload("Sphere", args)),
     }
-
+}, {
     #[getter]
     fn radius(&self) -> f64 {
         self.0.radius
@@ -189,26 +192,18 @@ shape_class!(PySphere = Sphere, "Sphere", {
     }
 });
 
-shape_class!(PyEllipsoid = Ellipsoid, "Ellipsoid", {
-    /// `()`, `(rx, ry, rz)`, `(radii)` or `(other)`.
-    #[new]
-    #[pyo3(signature = (*args))]
-    fn new(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
-        if let Some(copy) = copy_arg::<Self>(args)? {
-            return Ok(copy);
-        }
-        Ok(Self(match args.len() {
-            0 => Ellipsoid::default(),
-            1 => Ellipsoid::from_radii(vec3(args.get_item(0)?.extract()?)),
-            3 => Ellipsoid::new(
-                args.get_item(0)?.extract()?,
-                args.get_item(1)?.extract()?,
-                args.get_item(2)?.extract()?,
-            ),
-            _ => return Err(no_overload("Ellipsoid", args)),
-        }))
+shape_class!(PyEllipsoid = Ellipsoid, "Ellipsoid", new(args) {
+    match args.len() {
+        0 => Ellipsoid::default(),
+        1 => Ellipsoid::from_radii(vec3(args.get_item(0)?.extract()?)),
+        3 => Ellipsoid::new(
+            args.get_item(0)?.extract()?,
+            args.get_item(1)?.extract()?,
+            args.get_item(2)?.extract()?,
+        ),
+        _ => return Err(no_overload("Ellipsoid", args)),
     }
-
+}, {
     #[getter]
     fn radii(&self) -> [f64; 3] {
         list3(&self.0.radii)
@@ -223,21 +218,13 @@ shape_class!(PyEllipsoid = Ellipsoid, "Ellipsoid", {
 /// Capsule, cone and cylinder share coal's `(radius, lz)` interface.
 macro_rules! radius_length_class {
     ($py:ident = $rust:ident, $name:literal) => {
-        shape_class!($py = $rust, $name, {
-            /// `()`, `(radius, lz)` or `(other)`.
-            #[new]
-            #[pyo3(signature = (*args))]
-            fn new(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
-                if let Some(copy) = copy_arg::<Self>(args)? {
-                    return Ok(copy);
-                }
-                Ok(Self(match args.len() {
-                    0 => $rust::default(),
-                    2 => $rust::new(args.get_item(0)?.extract()?, args.get_item(1)?.extract()?),
-                    _ => return Err(no_overload($name, args)),
-                }))
+        shape_class!($py = $rust, $name, new(args) {
+            match args.len() {
+                0 => $rust::default(),
+                2 => $rust::new(args.get_item(0)?.extract()?, args.get_item(1)?.extract()?),
+                _ => return Err(no_overload($name, args)),
             }
-
+        }, {
             #[getter]
             fn radius(&self) -> f64 {
                 self.0.radius
@@ -268,30 +255,22 @@ radius_length_class!(PyCylinder = Cylinder, "Cylinder");
 /// Halfspace and plane share coal's `(n, d)` interface.
 macro_rules! normal_offset_class {
     ($py:ident = $rust:ident, $name:literal) => {
-        shape_class!($py = $rust, $name, {
-            /// `()`, `(n, d)`, `(a, b, c, d)` or `(other)`.
-            #[new]
-            #[pyo3(signature = (*args))]
-            fn new(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
-                if let Some(copy) = copy_arg::<Self>(args)? {
-                    return Ok(copy);
-                }
-                Ok(Self(match args.len() {
-                    0 => $rust::default(),
-                    2 => $rust::new(
-                        vec3(args.get_item(0)?.extract()?),
-                        args.get_item(1)?.extract()?,
-                    ),
-                    4 => $rust::from_coefficients(
-                        args.get_item(0)?.extract()?,
-                        args.get_item(1)?.extract()?,
-                        args.get_item(2)?.extract()?,
-                        args.get_item(3)?.extract()?,
-                    ),
-                    _ => return Err(no_overload($name, args)),
-                }))
+        shape_class!($py = $rust, $name, new(args) {
+            match args.len() {
+                0 => $rust::default(),
+                2 => $rust::new(
+                    vec3(args.get_item(0)?.extract()?),
+                    args.get_item(1)?.extract()?,
+                ),
+                4 => $rust::from_coefficients(
+                    args.get_item(0)?.extract()?,
+                    args.get_item(1)?.extract()?,
+                    args.get_item(2)?.extract()?,
+                    args.get_item(3)?.extract()?,
+                ),
+                _ => return Err(no_overload($name, args)),
             }
-
+        }, {
             #[getter]
             fn n(&self) -> [f64; 3] {
                 list3(&self.0.n)
@@ -322,6 +301,8 @@ normal_offset_class!(PyPlane = Plane, "Plane");
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyObjectType>()?;
     m.add_class::<PyNodeType>()?;
+    m.add_class::<PyCollisionGeometry>()?;
+    m.add_class::<PyShapeBase>()?;
     m.add_class::<PyTriangleP>()?;
     m.add_class::<PyBox>()?;
     m.add_class::<PySphere>()?;
@@ -330,5 +311,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyCone>()?;
     m.add_class::<PyCylinder>()?;
     m.add_class::<PyHalfspace>()?;
-    m.add_class::<PyPlane>()
+    m.add_class::<PyPlane>()?;
+    Ok(())
 }

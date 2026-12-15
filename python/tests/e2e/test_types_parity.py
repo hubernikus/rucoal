@@ -333,3 +333,60 @@ def test_distance_result_defaults() -> None:
     same(ours.getNearestPoint1(), theirs.getNearestPoint1())
     same(ours.getNearestPoint2(), theirs.getNearestPoint2())
     same(ours.nearest_points, [theirs.getNearestPoint1(), theirs.getNearestPoint2()])
+
+
+def test_shapes_derive_from_coal_bases() -> None:
+    """Every shape is a ShapeBase and a CollisionGeometry, which cannot be built directly."""
+    for name in ["Sphere", "Box", "Capsule", "Cone", "Cylinder", "Ellipsoid", "TriangleP"]:
+        for m in (rucoal, coal):
+            shape = getattr(m, name)()
+            assert isinstance(shape, m.ShapeBase), name
+            assert isinstance(shape, m.CollisionGeometry), name
+            assert isinstance(shape.clone(), getattr(m, name)), name
+    for m in (rucoal, coal):
+        with pytest.raises(Exception):  # noqa: B017, PT011 -- coal raises RuntimeError, rucoal TypeError
+            m.ShapeBase()
+
+
+def test_triangle() -> None:
+    """Triangle indices, defaults, setters and equality match coal."""
+    r, c = both(lambda m: m.Triangle(1, 2, 3))
+    assert [r[i] for i in range(3)] == [c[i] for i in range(3)]
+    r[1], c[1] = 7, 7
+    r.set(4, r[1], 6)
+    c.set(4, c[1], 6)
+    assert [r[i] for i in range(3)] == [c[i] for i in range(3)]
+    assert r.size() == c.size()
+    dr, dc = both(lambda m: m.Triangle())
+    assert [dr[i] for i in range(3)] == [dc[i] for i in range(3)]
+    assert rucoal.Triangle(1, 2, 3) == rucoal.Triangle(rucoal.Triangle(1, 2, 3))
+    with pytest.raises(IndexError):
+        r[3]
+
+
+def test_module_level_request_flags() -> None:
+    """CollisionRequestFlag values are module attributes too, as in coal."""
+    for name in ["CONTACT", "DISTANCE_LOWER_BOUND", "NO_REQUEST"]:
+        assert int(getattr(rucoal, name)) == int(getattr(coal, name))
+
+
+@pytest.mark.parametrize("cls", ["CollisionResult", "DistanceResult"])
+def test_update_guess(cls: str) -> None:
+    """Requests take the result's guesses only when cached guesses are on, as in coal."""
+    for m in (rucoal, coal):
+        result = getattr(m, cls)()
+        result.cached_gjk_guess = np.array([0.0, 0.0, 2.0])
+        request = m.DistanceRequest()
+        request.updateGuess(result)
+        same(request.cached_gjk_guess, [1.0, 0.0, 0.0])
+        request.gjk_initial_guess = m.GJKInitialGuess.CachedGuess
+        request.updateGuess(result)
+        same(request.cached_gjk_guess, [0.0, 0.0, 2.0])
+        same(request.cached_support_func_guess, [-1, -1])
+
+
+def test_cpu_times_clear() -> None:
+    """CPUTimes.clear resets the times to zero."""
+    times = rucoal.CollisionResult().timings
+    times.clear()
+    same([times.wall, times.user, times.system], [0.0, 0.0, 0.0])

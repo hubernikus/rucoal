@@ -40,8 +40,13 @@ macro_rules! py_enum {
     };
 }
 
+mod broadphase;
+mod bv;
+mod bvh;
 mod collision;
+mod gjk;
 mod math;
+mod mesh_loader;
 mod shape;
 
 /// Error for argument combinations no overload of `class` accepts.
@@ -85,5 +90,10 @@ fn rucoal_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     math::register(m)?;
     shape::register(m)?;
     collision::register(m)?;
+    bv::register(m)?;
+    gjk::register(m)?;
+    bvh::register(m)?;
+    mesh_loader::register(m)?;
+    broadphase::register(m)?;
     Ok(())
 }

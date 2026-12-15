@@ -82,21 +82,26 @@ Layout set up in M0, so tracks add or fill files and rarely touch shared ones.
 
 ### Rust (`crates/rucoal/src/`)
 - One Rust file per coal file, snake_case: `include/coal/X/Y.h` + `src/X/Y.cpp` -> `<module>/y.rs`.
-- Modules: `math`, `shape`, `bv`, `bvh`, `narrowphase`, `traversal`, `collision`.
-- Files for the per-item parallel tracks already exist with only a doc comment, declared in their `mod.rs`.
-  Fill them; do not edit `mod.rs`.
+- Modules: `math`, `shape`, `bv`, `bvh`, `narrowphase`, `traversal`, `collision`, `broadphase`, `mesh_loader`.
+- Every file of the M1 tracks already exists with only a doc comment and is declared in its `mod.rs`.
+  Fill it; do not edit `mod.rs` or `lib.rs`, so the M1 branches do not conflict.
+  - A: `narrowphase/{support_functions,minkowski_difference,gjk,gjk_solver}.rs`.
+    `gjk_solver.rs` is coal's `narrowphase.h` (clippy rejects `narrowphase::narrowphase`).
   - B: `narrowphase/distance/<pair>.rs`, one per coal `src/distance/<pair>.cpp` (26 files).
     Put the pair's functions from `src/narrowphase/details.h` in the same file.
   - C: `bv/{aabb,obb,rss,obbrss,kios,kdop}.rs`.
-- Single-owner tracks add their files plus one `pub mod` line:
-  - A: `narrowphase/{support_functions,minkowski_difference,gjk,narrowphase}.rs`.
-  - D: `bvh/`; T: `traversal/`; E: `narrowphase/intersect.rs`.
+  - E: `narrowphase/intersect.rs`.
   - F: `shape/geometric_shapes_utility.rs`, as `impl` blocks on the shape structs.
     This includes the inline methods of `geometric_shapes.h` not ported in M0:
     volume, inertia, COM, inflation, `Halfspace`/`Plane` `signedDistance` and `distance`.
   - G: `shape/convex.rs`; it fills `ConvexBase` and may reshape its fields.
+  - H: `mesh_loader/`; K: `broadphase/`. Each owns its `mod.rs` and adds files there.
+- Later tracks add their files plus one `pub mod` line, after the tracks before them have merged:
+  - D: `bvh/`; T: `traversal/`.
   - X: `collision/collision.rs`, `collision/distance.rs`, and `CollisionGeometry`/`CollisionObject` in `collision/collision_object.rs`.
   - P: `collision/contact_patch.rs`.
+- S adds serde derives to existing structs; it is the one M1 track that edits M0 files.
+- New dependencies go into `Cargo.toml` and `Cargo.lock`, which conflict between branches; rebase and let cargo regenerate the lock file.
 - Inheritance becomes composition: `shape.base` (`ShapeBase`), `request.query` (`QueryRequest`), `result.query` (`QueryResult`).
 - Generic code over shapes uses the `Shape` trait (`base()`, `node_type()`).
 - Shapes hold only their own data and `ShapeBase`.
@@ -104,10 +109,17 @@ Layout set up in M0, so tracks add or fill files and rarely touch shared ones.
 - Errors where coal throws `std::invalid_argument` return `rucoal::Error::InvalidArgument` with coal's message.
 
 ### Python bindings (`crates/rucoal-py/src/`)
-- One file per area (`math.rs`, `shape.rs`, `collision.rs`), each with a `register` function.
-- New class in an existing area: add it to the file and one `m.add_class` line in its `register`.
-- New area: add `<area>.rs`, `mod <area>;` and one `<area>::register(m)?` line in `lib.rs`.
-- Helpers: `py_enum!` mirrors a rucoal enum; `shape_class!` adds coal's `ShapeBase` methods;
+- One file per area, each with a `register` function called from `lib.rs`:
+  `math.rs`, `shape.rs`, `collision.rs` (M0), and empty ones for later tracks:
+  `gjk.rs` (A: coal's `gjk.cc`), `bv.rs` (C: `AABB`), `mesh_loader.rs` (H), `broadphase.rs` (K), `bvh.rs` (D: `BVHModel`).
+  Fill your area's file and remove its `#[expect(clippy::unnecessary_wraps)]`; `lib.rs` needs no edit.
+- New class: add it to the file and one `m.add_class::<...>()?;` line in its `register`, before the final `Ok(())`.
+- Another new area: add `<area>.rs`, `mod <area>;` and one `<area>::register(m)?` line in `lib.rs`.
+- Classes follow coal's Python hierarchy: shapes extend `ShapeBase`, which extends `CollisionGeometry`.
+  G's `ConvexBase`/`Convex` extend `ShapeBase` (via `shape_init`); D's `BVHModel` and Q's height fields and octree extend `CollisionGeometry`.
+  X takes any geometry as `&Bound<PyCollisionGeometry>` and casts to the concrete classes.
+- F adds methods every shape has (`computeVolume`, ...) to `shape_class!`, and methods of one shape to its `shape_class!` call.
+- Helpers: `py_enum!` mirrors a rucoal enum; `shape_class!` defines a shape class with coal's `ShapeBase` methods and its copy constructor;
   `query_request_class!`/`query_result_class!` add coal's `QueryRequest`/`QueryResult` attributes;
   `copy_arg` and `no_overload` implement coal's overloaded constructors (`#[pyo3(signature = (*args))]`).
 - Vectors cross as lists (`math::vec3`, `math::list3`); coal returns numpy arrays, so tests compare with `np.asarray`.
@@ -115,6 +127,8 @@ Layout set up in M0, so tracks add or fill files and rarely touch shared ones.
 - `python/rucoal/_rucoal.pyi` has one section per binding file, headed by a dashed comment naming the file.
   Add each signature to the section of the file that defines the binding.
   coal's camelCase names are allowed in the stub by per-file ruff ignores.
+- coal binding quirks are mirrored, not fixed, so code written for coal behaves the same:
+  coal's `DistanceRequest(enable_nearest_points, rel_err, abs_err)` passes `rel_err` to `enable_signed_distance` (as a bool) and `abs_err` to `rel_err`.
 - Parity tests: `python/tests/e2e/test_<feature>_parity.py`.
   coal needs numpy arrays for Eigen arguments; rucoal also accepts lists.
 

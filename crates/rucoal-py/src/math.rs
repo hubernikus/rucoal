@@ -1,8 +1,9 @@
 //! Bindings of `rucoal::math`: `Transform3s` and vector conversions.
 
+use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
-use rucoal::math::{DUMMY_PRECISION, Matrix3s, Transform3s, Vec3s};
+use rucoal::math::{DUMMY_PRECISION, Matrix3s, Transform3s, Triangle, Vec3s};
 
 use crate::{copy_arg, no_overload};
 
@@ -138,7 +139,66 @@ impl PyTransform3s {
     }
 }
 
+/// Python `Triangle`: vertex indices of a mesh triangle.
+#[pyclass(name = "Triangle", module = "rucoal", eq)]
+#[derive(Clone, PartialEq)]
+pub(crate) struct PyTriangle(pub(crate) Triangle);
+
+/// Index into a triangle, as an error instead of a panic when out of range.
+fn vertex(i: usize) -> PyResult<usize> {
+    if i < Triangle::size() {
+        Ok(i)
+    } else {
+        Err(PyIndexError::new_err("triangle index out of range"))
+    }
+}
+
+#[pymethods]
+impl PyTriangle {
+    /// `()` (all indices invalid), `(p1, p2, p3)` or `(other)`.
+    #[new]
+    #[pyo3(signature = (*args))]
+    fn new(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        if let Some(copy) = copy_arg::<Self>(args)? {
+            return Ok(copy);
+        }
+        Ok(Self(match args.len() {
+            0 => Triangle::default(),
+            3 => Triangle::new(
+                args.get_item(0)?.extract()?,
+                args.get_item(1)?.extract()?,
+                args.get_item(2)?.extract()?,
+            ),
+            _ => return Err(no_overload("Triangle", args)),
+        }))
+    }
+
+    fn __getitem__(&self, i: usize) -> PyResult<usize> {
+        Ok(self.0[vertex(i)?])
+    }
+
+    fn __setitem__(&mut self, i: usize, v: usize) -> PyResult<()> {
+        self.0[vertex(i)?] = v;
+        Ok(())
+    }
+
+    fn set(&mut self, p1: usize, p2: usize, p3: usize) {
+        self.0.set(p1, p2, p3);
+    }
+
+    #[staticmethod]
+    fn size() -> usize {
+        Triangle::size()
+    }
+
+    fn __repr__(&self) -> String {
+        format!("Triangle({}, {}, {})", self.0[0], self.0[1], self.0[2])
+    }
+}
+
 /// Adds the math classes to the module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyTransform3s>()
+    m.add_class::<PyTransform3s>()?;
+    m.add_class::<PyTriangle>()?;
+    Ok(())
 }
