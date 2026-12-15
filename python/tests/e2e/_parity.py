@@ -14,12 +14,15 @@ REF: ModuleType = coal
 # An untyped coal or rucoal object: both modules ship without stubs for these names.
 type Obj = Any
 
-# Analytic code is ported line by line, so only rounding differs.
-ANALYTIC_TOL_M = 1e-9
+# Analytic code is ported line by line, so only rounding differs. Perturbing coal's inputs by
+# a few ulp moves its analytic results by at most 2e-14 m (Sphere-Box, deep), so 1e-12 m
+# leaves room for a different operation order and still catches a wrong formula or threshold.
+ANALYTIC_TOL_M = 1e-12
 
 UNBOUNDED = ("Halfspace", "Plane")
-# coal's ShapeShapeDistancer specializations (internal/shape_shape_func.h); every other pair
-# goes through GJK/EPA. Collision of shapes runs the same distance code.
+# coal's ShapeShapeDistancer specializations (internal/shape_shape_func.h) without GJK; every
+# other pair, TriangleP-TriangleP included, goes through GJK/EPA. Collision of shapes runs the
+# same distance code.
 ANALYTIC_PAIRS = frozenset(
     frozenset(pair)
     for pair in [
@@ -125,7 +128,7 @@ def num(value: Obj) -> np.ndarray:
 
 def close(ref: Obj, got: Obj, tol: float, what: str) -> None:
     """Assert got matches the coal reference within tol (inf and nan must match exactly)."""
-    np.testing.assert_allclose(num(got), num(ref), rtol=1e-12, atol=tol, err_msg=what)
+    np.testing.assert_allclose(num(got), num(ref), rtol=0, atol=tol, err_msg=what)
 
 
 def same_point_sets(ref: list[np.ndarray], got: list[np.ndarray], tol: float, what: str) -> None:
@@ -144,10 +147,10 @@ def gjk_tol(request: Obj) -> float:
 def point_tol(distance_tol: float) -> float:
     """Witness point and normal tolerance for a distance tolerance.
 
-    Analytic results are exact up to rounding; GJK/EPA witness points and normals only
-    converge with the square root of the distance gap.
+    Analytic results (tolerance ANALYTIC_TOL_M, as pair_tol returns) are exact up to rounding;
+    GJK/EPA witness points and normals only converge with the square root of the distance gap.
     """
-    return distance_tol if distance_tol <= ANALYTIC_TOL_M else math.sqrt(distance_tol)
+    return distance_tol if distance_tol == ANALYTIC_TOL_M else math.sqrt(distance_tol)
 
 
 def pair_tol(name1: str, name2: str, request: Obj) -> float:

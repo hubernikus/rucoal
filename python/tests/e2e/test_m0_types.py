@@ -4,7 +4,7 @@ from types import ModuleType
 
 import numpy as np
 import pytest
-from _parity import REF, SHAPES, Obj, close, random_rotation, transform
+from _parity import ANALYTIC_TOL_M, REF, SHAPES, Obj, close, random_rotation, transform
 
 # Plain data: copying must not change a single bit.
 EXACT = 0.0
@@ -82,7 +82,7 @@ def test_request_fields_round_trip(impl: ModuleType) -> None:
         creq.security_margin = 0.01
         read = [getattr(req, field) for field in values]
         rows.append([*read, creq.num_max_contacts, creq.security_margin])
-        for i, (value, got) in enumerate(zip(values.values(), read, strict=False)):
+        for i, (value, got) in enumerate(zip(values.values(), read, strict=True)):
             close(value, got, EXACT, f"field {i}")
     for i, (ref, got) in enumerate(zip(*rows, strict=True)):
         close(ref, got, EXACT, f"value {i}")
@@ -136,7 +136,7 @@ def test_transform(impl: ModuleType) -> None:
 
     for i, (ref, got) in enumerate(zip(run(REF), run(impl), strict=True)):
         # Matrix products round like Eigen only up to summation order.
-        close(ref, got, 1e-12, f"value {i}")
+        close(ref, got, ANALYTIC_TOL_M, f"value {i}")
 
 
 @pytest.mark.parametrize(
@@ -168,7 +168,7 @@ def test_convex_points(impl: ModuleType) -> None:
     ref, got = SHAPES["Convex"](REF), SHAPES["Convex"](impl)
     close(ref.points(), got.points(), EXACT, "points")
     # The centre is the mean of the vertices, so only summation order may differ.
-    close(ref.center, got.center, 1e-15, "center")
+    close(ref.center, got.center, ANALYTIC_TOL_M, "center")
     for i in range(ref.num_polygons):
         polygon_ref, polygon_got = ref.polygons(i), got.polygons(i)
         close([polygon_ref[k] for k in range(3)], [polygon_got[k] for k in range(3)], EXACT, "")
@@ -179,8 +179,8 @@ def test_plane_normal_is_normalised(impl: ModuleType, name: str) -> None:
     """A non-unit normal is normalised and the offset scaled with it."""
     n = np.array([0.0, 3.0, 4.0])
     ref, got = getattr(REF, name)(n, 2.0), getattr(impl, name)(n, 2.0)
-    close(ref.n, got.n, 1e-15, "n")
-    close(ref.d, got.d, 1e-15, "d")
+    close(ref.n, got.n, ANALYTIC_TOL_M, "n")
+    close(ref.d, got.d, ANALYTIC_TOL_M, "d")
 
 
 def test_box_from_vector(impl: ModuleType) -> None:
