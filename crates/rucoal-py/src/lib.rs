@@ -6,7 +6,9 @@
 use pyo3::PyClass;
 use pyo3::exceptions::{PyDeprecationWarning, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyTuple;
+use pyo3::types::{PyBytes, PyTuple, PyType};
+use serde::Serialize;
+use serde::de::{DeserializeOwned, IgnoredAny};
 
 /// Defines a Python enum mirroring a rucoal enum, with conversions both ways.
 macro_rules! py_enum {
@@ -81,6 +83,39 @@ fn value_error(e: rucoal::Error) -> PyErr {
 /// Emits a `DeprecationWarning` for deprecated attributes.
 fn deprecated(py: Python<'_>, msg: &std::ffi::CStr) -> PyResult<()> {
     PyErr::warn(py, &py.get_type::<PyDeprecationWarning>(), msg, 1)
+}
+
+/// Pickle reduction: the class, called without arguments on unpickling, and the
+/// `MessagePack` state then passed to `__setstate__`.
+type Reduced<'py> = (Bound<'py, PyType>, (), Bound<'py, PyBytes>);
+
+/// Version of the pickle state layout; bump it when a pickled struct changes.
+const STATE_VERSION: u32 = 1;
+
+/// `__reduce__` of a class wrapping the serializable `value`.
+///
+/// The state names the class and the layout version, so a state never loads into a class
+/// with the same field layout or into a changed layout.
+fn reduce<'py, T: Serialize>(obj: &Bound<'py, PyAny>, value: &T) -> PyResult<Reduced<'py>> {
+    let cls = obj.get_type();
+    let state = rmp_serde::to_vec(&(cls.name()?.to_str()?, STATE_VERSION, value))
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok((cls, (), PyBytes::new(obj.py(), &state)))
+}
+
+/// Value of `obj`'s class from a pickle state made by [`reduce`].
+fn from_state<T: DeserializeOwned>(obj: &Bound<'_, PyAny>, state: &[u8]) -> PyResult<T> {
+    let (name, version, _): (String, u32, IgnoredAny) =
+        rmp_serde::from_slice(state).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let cls = obj.get_type().name()?;
+    if name != cls.to_str()? || version != STATE_VERSION {
+        return Err(PyValueError::new_err(format!(
+            "state of {name} version {version} does not fit {cls} version {STATE_VERSION}"
+        )));
+    }
+    let (_, _, value): (IgnoredAny, IgnoredAny, T) =
+        rmp_serde::from_slice(state).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok(value)
 }
 
 /// Native module behind the `rucoal` Python package.

@@ -11,7 +11,9 @@ use crate::math::Vec3s;
 
 /// Data every shape has.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ShapeBase {
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "swept_sphere_radius"))]
     swept_sphere_radius: f64,
 }
 
@@ -35,6 +37,16 @@ impl ShapeBase {
         self.swept_sphere_radius = radius;
         Ok(())
     }
+}
+
+/// Loads the swept-sphere radius through its setter, which rejects a negative radius
+/// (`serialization/geometric_shapes.h`).
+#[cfg(feature = "serde")]
+fn swept_sphere_radius<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let mut base = ShapeBase::default();
+    base.set_swept_sphere_radius(serde::Deserialize::deserialize(d)?)
+        .map_err(serde::de::Error::custom)?;
+    Ok(base.swept_sphere_radius)
 }
 
 /// Behaviour shared by all shapes.
@@ -80,6 +92,7 @@ impl_shape!(
 
 /// Triangle given by its three vertices.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct TriangleP {
     /// Common shape data.
     pub base: ShapeBase,
@@ -106,6 +119,7 @@ impl TriangleP {
 
 /// Box centred at the origin.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Box {
     /// Common shape data.
     pub base: ShapeBase,
@@ -136,6 +150,7 @@ impl Box {
 
 /// Sphere centred at the origin.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Sphere {
     /// Common shape data.
     pub base: ShapeBase,
@@ -156,6 +171,7 @@ impl Sphere {
 
 /// Axis-aligned ellipsoid centred at the origin.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Ellipsoid {
     /// Common shape data.
     pub base: ShapeBase,
@@ -182,6 +198,7 @@ impl Ellipsoid {
 
 /// Capsule along z centred at the origin.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Capsule {
     /// Common shape data.
     pub base: ShapeBase,
@@ -205,6 +222,7 @@ impl Capsule {
 
 /// Cone along z centred at the origin, apex at `+half_length`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Cone {
     /// Common shape data.
     pub base: ShapeBase,
@@ -228,6 +246,7 @@ impl Cone {
 
 /// Cylinder along z centred at the origin.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Cylinder {
     /// Common shape data.
     pub base: ShapeBase,
@@ -307,6 +326,7 @@ fn unit_normal(n: Vec3s, d: f64) -> (Vec3s, f64) {
 
 /// Half-space `n . x <= d`.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Halfspace {
     /// Common shape data.
     pub base: ShapeBase,
@@ -346,6 +366,7 @@ impl Halfspace {
 
 /// Plane `n . x = d`.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Plane {
     /// Common shape data.
     pub base: ShapeBase,

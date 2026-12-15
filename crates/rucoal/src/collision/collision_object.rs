@@ -2,6 +2,7 @@
 
 /// Kind of collision object.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ObjectType {
     /// Unknown (`OT_UNKNOWN`).
     #[default]
@@ -18,6 +19,7 @@ pub enum ObjectType {
 
 /// Bounding volume or shape type of a node.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum NodeType {
     /// `BV_UNKNOWN`.
     #[default]

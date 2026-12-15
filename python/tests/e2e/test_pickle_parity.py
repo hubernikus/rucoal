@@ -1,0 +1,58 @@
+"""Pickled shapes, transforms and bounding boxes come back equal, with coal's values."""
+
+import pickle
+from types import ModuleType
+
+import numpy as np
+import pytest
+from _parity import REF, SHAPES, Obj, close, random_rotation, transform
+
+EXACT = 0.0
+FIELDS = ["radius", "halfSide", "halfLength", "radii", "a", "b", "c", "n", "d"]
+
+
+def round_trip(obj: Obj, protocol: int) -> Obj:
+    """Unpickled copy of obj."""
+    return pickle.loads(pickle.dumps(obj, protocol=protocol))  # noqa: S301 -- data pickled here
+
+
+def shape(m: ModuleType, name: str) -> Obj:
+    """Test shape with a swept-sphere radius, so the shape base is pickled too."""
+    s = SHAPES[name](m)
+    s.setSweptSphereRadius(0.05)
+    return s
+
+
+@pytest.mark.parametrize("protocol", [0, pickle.DEFAULT_PROTOCOL, pickle.HIGHEST_PROTOCOL])
+@pytest.mark.parametrize("name", list(SHAPES))
+def test_shape(impl: ModuleType, name: str, protocol: int) -> None:
+    """A shape survives pickling and keeps coal's fields."""
+    ref, got = round_trip(shape(REF, name), protocol), round_trip(shape(impl, name), protocol)
+    assert got == shape(impl, name)
+    assert type(got) is getattr(impl, name)
+    close(ref.getSweptSphereRadius(), got.getSweptSphereRadius(), EXACT, "swept radius")
+    for field in FIELDS:
+        if hasattr(ref, field):
+            close(getattr(ref, field), getattr(got, field), EXACT, field)
+
+
+@pytest.mark.parametrize("protocol", [0, pickle.HIGHEST_PROTOCOL])
+def test_transform(impl: ModuleType, protocol: int) -> None:
+    """A transform survives pickling with every bit of rotation and translation."""
+    rng = np.random.default_rng(7)
+    r, t = random_rotation(rng), rng.normal(size=3)
+    ref = round_trip(transform(REF, r, t), protocol)
+    got = round_trip(transform(impl, r, t), protocol)
+    assert got == transform(impl, r, t)
+    close(ref.getRotation(), got.getRotation(), EXACT, "rotation")
+    close(ref.getTranslation(), got.getTranslation(), EXACT, "translation")
+
+
+def test_aabb(impl: ModuleType) -> None:
+    """A bounding box survives pickling."""
+    lo, hi = np.array([-0.1, -0.2, -0.3]), np.array([0.4, 0.5, 0.6])
+    ref = round_trip(REF.AABB(lo, hi), pickle.HIGHEST_PROTOCOL)
+    got = round_trip(impl.AABB(lo, hi), pickle.HIGHEST_PROTOCOL)
+    assert got == impl.AABB(lo, hi)
+    close(ref.min_, got.min_, EXACT, "min_")
+    close(ref.max_, got.max_, EXACT, "max_")

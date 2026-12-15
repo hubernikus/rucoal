@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 use rucoal::math::{DUMMY_PRECISION, Matrix3s, Transform3s, Triangle, Vec3s};
 
-use crate::{copy_arg, no_overload};
+use crate::{Reduced, copy_arg, from_state, no_overload, reduce};
 
 /// 3-vector from a Python sequence.
 pub(crate) fn vec3(v: [f64; 3]) -> Vec3s {
@@ -58,6 +58,15 @@ impl PyTransform3s {
             _ => return Err(no_overload("Transform3s", args)),
         };
         Ok(Self(tf))
+    }
+
+    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Reduced<'py>> {
+        reduce(slf.as_any(), &slf.borrow().0)
+    }
+
+    fn __setstate__(slf: &Bound<'_, Self>, state: &[u8]) -> PyResult<()> {
+        slf.borrow_mut().0 = from_state(slf.as_any(), state)?;
+        Ok(())
     }
 
     #[staticmethod]

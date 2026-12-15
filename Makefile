@@ -6,7 +6,7 @@ NO_PY := $(if $(filter 0,$(PYTHON)),--exclude rucoal-py,)
 .PHONY: build wheel fmt lint test ci
 
 build:
-	cargo build --workspace --all-targets $(NO_PY)
+	cargo build --workspace --all-targets --all-features $(NO_PY)
 ifneq ($(PYTHON),0)
 	maturin develop
 endif
@@ -21,7 +21,7 @@ fmt:
 
 lint:
 	cargo fmt --all --check
-	cargo clippy --workspace --all-targets $(NO_PY) -- -D warnings
+	cargo clippy --workspace --all-targets --all-features $(NO_PY) -- -D warnings
 	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps $(NO_PY)
 ifneq ($(PYTHON),0)
 	ruff format --check python
@@ -30,7 +30,7 @@ ifneq ($(PYTHON),0)
 endif
 
 test: build
-	cargo test --workspace $(NO_PY)
+	cargo test --workspace --all-features $(NO_PY)
 ifneq ($(PYTHON),0)
 	pytest
 endif

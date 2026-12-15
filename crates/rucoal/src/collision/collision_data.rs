@@ -23,6 +23,7 @@ fn nan_vec() -> Vec3s {
 
 /// CPU times of a query in microseconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CpuTimes {
     /// Wall time in microseconds.
     pub wall: f64,
@@ -41,6 +42,7 @@ impl CpuTimes {
 
 /// Contact between two primitives.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Contact {
     /// Primitive index in the first object, or [`NONE`].
     pub b1: i32,
@@ -111,6 +113,7 @@ impl Contact {
 
 /// Options shared by collision and distance requests.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct QueryRequest {
     /// Initial guess of GJK.
     pub gjk_initial_guess: GjkInitialGuess,
@@ -172,6 +175,7 @@ impl QueryRequest {
 
 /// Output shared by collision and distance results.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct QueryResult {
     /// GJK direction to warm-start the next query.
     pub cached_gjk_guess: Vec3s,
@@ -193,6 +197,7 @@ impl Default for QueryResult {
 
 /// Bit flags of a collision request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CollisionRequestFlag(pub i32);
 
 impl CollisionRequestFlag {
@@ -238,6 +243,7 @@ impl Not for CollisionRequestFlag {
 
 /// Collision query options.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CollisionRequest {
     /// Options shared with distance requests.
     pub query: QueryRequest,
@@ -288,6 +294,7 @@ impl CollisionRequest {
 
 /// Collision query output.
 #[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct CollisionResult {
     /// Output shared with distance results.
     pub query: QueryResult,
@@ -418,6 +425,7 @@ pub fn update_distance_lower_bound_from_leaf(
 
 /// Distance query options.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DistanceRequest {
     /// Options shared with collision requests.
     pub query: QueryRequest,
@@ -464,6 +472,7 @@ impl DistanceRequest {
 
 /// Distance query output.
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DistanceResult {
     /// Output shared with collision results.
     pub query: QueryResult,

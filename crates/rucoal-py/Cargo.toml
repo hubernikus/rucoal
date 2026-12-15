@@ -14,7 +14,9 @@ crate-type = ["cdylib"]
 
 [dependencies]
 pyo3.workspace = true
-rucoal = { path = "../rucoal" }
+rmp-serde.workspace = true
+rucoal = { path = "../rucoal", features = ["serde"] }
+serde.workspace = true
 
 [lints]
 workspace = true
