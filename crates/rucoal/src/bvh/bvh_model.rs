@@ -552,13 +552,13 @@ impl<BV: Bv> BvhModel<BV> {
         if num_vertices == 0 {
             self.base.vertices = None;
         }
-        let num_bvs = 2 * if num_tris == 0 {
+        let num_primitives = if num_tris == 0 {
             num_vertices
         } else {
             num_tris
-        } - 1;
-        self.bvs = vec![BvNode::default(); num_bvs];
-        self.primitive_indices = vec![0; num_bvs];
+        };
+        self.bvs = vec![BvNode::default(); 2 * num_primitives - 1];
+        self.primitive_indices = vec![0; num_primitives];
         self.num_bvs = 0;
         // As in the reference, an unsupported model still counts as processed.
         let _ = self.build_tree();
@@ -903,5 +903,181 @@ impl AnyBvhModel {
     /// See [`BvhModel::make_parent_relative`].
     pub fn make_parent_relative(&mut self) {
         with_model!(self, m => m.make_parent_relative());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square() -> (Vec<Vec3s>, Vec<Triangle>) {
+        (
+            vec![
+                Vec3s::new(0.0, 0.0, 0.0),
+                Vec3s::new(1.0, 0.0, 0.0),
+                Vec3s::new(1.0, 1.0, 0.0),
+                Vec3s::new(0.0, 1.0, 0.0),
+            ],
+            vec![Triangle::new(0, 1, 2), Triangle::new(0, 2, 3)],
+        )
+    }
+
+    /// True if `p` is in `b`, up to rounding on its faces.
+    fn inside(b: &Obb, p: &Vec3s) -> bool {
+        let local = b.axes.transpose() * (p - b.to);
+        (0..3).all(|i| local[i].abs() <= b.extent[i] + 1e-12)
+    }
+
+    fn built() -> BvhModel<Obbrss> {
+        let (ps, ts) = square();
+        let mut m = BvhModel::new();
+        assert_eq!(m.begin_model(0, 0), Ok(()));
+        assert_eq!(m.base.add_sub_model(&ps, &ts), Ok(()));
+        assert_eq!(m.end_model(), Ok(()));
+        m
+    }
+
+    #[test]
+    fn builds_one_leaf_per_triangle() {
+        let m = built();
+        assert_eq!(m.base.build_state, BvhBuildState::Processed);
+        assert_eq!(m.base.model_type(), BvhModelType::Triangles);
+        assert_eq!(m.get_num_bvs(), 3);
+        let root = m.get_bv(0).base;
+        assert_eq!((root.left_child(), root.right_child()), (1, 2));
+        let mut leaves: Vec<usize> = m.bvs()[1..].iter().map(|n| n.base.primitive_id()).collect();
+        leaves.sort_unstable();
+        assert_eq!(leaves, [0, 1]);
+        assert_eq!(m.primitive_indices().len(), 2);
+    }
+
+    #[test]
+    fn steps_out_of_order_fail() {
+        let mut m = BvhModel::<Obb>::new();
+        assert_eq!(m.end_model(), Err(BvhError::BuildOutOfSequence));
+        assert_eq!(
+            m.base.add_vertex(&Vec3s::zeros()),
+            Err(BvhError::BuildOutOfSequence)
+        );
+        assert_eq!(m.begin_model(0, 0), Ok(()));
+        assert_eq!(m.end_model(), Err(BvhError::BuildEmptyModel));
+        assert_eq!(m.begin_model(0, 0), Err(BvhError::BuildOutOfSequence));
+        assert_eq!(m.base.build_state, BvhBuildState::Empty);
+
+        let mut m = built();
+        assert_eq!(
+            m.base.add_vertex(&Vec3s::zeros()),
+            Err(BvhError::BuildOutOfSequence)
+        );
+        assert_eq!(
+            m.end_replace_model(true, true),
+            Err(BvhError::BuildOutOfSequence)
+        );
+        assert_eq!(m.base.begin_replace_model(), Ok(()));
+        assert_eq!(m.base.replace_vertex(&Vec3s::zeros()), Ok(()));
+        assert_eq!(
+            m.end_replace_model(true, true),
+            Err(BvhError::IncorrectData)
+        );
+    }
+
+    #[test]
+    fn replace_refits_around_the_new_vertices() {
+        let mut m = built();
+        let (ps, _) = square();
+        let moved: Vec<Vec3s> = ps.iter().map(|p| p * 2.0 + Vec3s::z()).collect();
+        assert_eq!(m.base.begin_replace_model(), Ok(()));
+        assert_eq!(m.base.replace_sub_model(&moved), Ok(()));
+        assert_eq!(m.end_replace_model(true, true), Ok(()));
+        assert_eq!(m.base.vertices(), moved.as_slice());
+        for p in &moved {
+            assert!(inside(&m.get_bv(0).bv.obb, p));
+        }
+    }
+
+    #[test]
+    fn update_keeps_the_previous_frame() {
+        let mut m = built();
+        let (ps, _) = square();
+        let moved: Vec<Vec3s> = ps.iter().map(|p| p + Vec3s::new(0.0, 0.0, 3.0)).collect();
+        assert_eq!(m.base.begin_update_model(), Ok(()));
+        assert_eq!(m.base.update_sub_model(&moved), Ok(()));
+        assert_eq!(m.end_update_model(true, false), Ok(()));
+        assert_eq!(m.base.build_state, BvhBuildState::Updated);
+        assert_eq!(m.base.prev_vertices.as_deref(), Some(&ps));
+        for p in ps.iter().chain(&moved) {
+            assert!(inside(&m.get_bv(0).bv.obb, p));
+        }
+    }
+
+    #[test]
+    fn local_aabb_and_mass_of_a_unit_cube() {
+        let ps: Vec<Vec3s> = (0..8)
+            .map(|i| Vec3s::new(f64::from(i & 1), f64::from(i >> 1 & 1), f64::from(i >> 2)))
+            .collect();
+        let quads = [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ];
+        let ts: Vec<Triangle> = quads
+            .iter()
+            .flat_map(|q| {
+                [
+                    Triangle::new(q[0], q[1], q[2]),
+                    Triangle::new(q[0], q[2], q[3]),
+                ]
+            })
+            .collect();
+        let mut m = AnyBvhModel::new(NodeType::BvAabb).unwrap_or_else(|| unreachable!());
+        assert_eq!(m.begin_model(0, 0), Ok(()));
+        assert_eq!(m.base_mut().add_sub_model(&ps, &ts), Ok(()));
+        assert_eq!(m.end_model(), Ok(()));
+        m.base_mut().compute_local_aabb();
+        let base = m.base();
+        assert_eq!(base.aabb_local.max, Vec3s::repeat(1.0));
+        assert_eq!(base.aabb_center, Vec3s::repeat(0.5));
+        assert!((base.compute_volume() - 1.0).abs() < 1e-12);
+        assert!((base.compute_com() - Vec3s::repeat(0.5)).norm() < 1e-12);
+        let inertia = base.compute_moment_of_inertia_related_to_com();
+        assert!((inertia - Matrix3s::identity() / 6.0).norm() < 1e-12);
+    }
+
+    #[test]
+    fn parent_relative_volumes_sit_in_their_parent_frame() {
+        let mut m = BvhModel::<Obb>::new();
+        let (ps, ts) = square();
+        let shifted: Vec<Vec3s> = ps.iter().map(|p| p + Vec3s::new(5.0, 0.0, 0.0)).collect();
+        assert_eq!(m.begin_model(0, 0), Ok(()));
+        assert_eq!(m.base.add_sub_model(&shifted, &ts), Ok(()));
+        assert_eq!(m.end_model(), Ok(()));
+        let world = m.clone();
+        m.make_parent_relative();
+        let root = world.get_bv(0).bv;
+        for i in 1..3 {
+            let (child, rel) = (world.get_bv(i).bv, m.get_bv(i).bv);
+            let want = root.axes.transpose() * (child.to - root.to);
+            assert!((rel.to - want).norm() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn any_model_covers_every_bounding_volume() {
+        for t in [
+            NodeType::BvAabb,
+            NodeType::BvObb,
+            NodeType::BvRss,
+            NodeType::BvKios,
+            NodeType::BvObbrss,
+            NodeType::BvKdop16,
+            NodeType::BvKdop18,
+            NodeType::BvKdop24,
+        ] {
+            assert_eq!(AnyBvhModel::new(t).map(|m| m.node_type()), Some(t));
+        }
+        assert!(AnyBvhModel::new(NodeType::GeomBox).is_none());
     }
 }

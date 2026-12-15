@@ -335,9 +335,15 @@ impl Fit for Rss {
 }
 
 impl Fit for Obbrss {
+    /// Unlike [`Obb::fit`], six points (a triangle in two frames) get the general fit.
     fn fit(ps: &[Vec3s]) -> Self {
+        let obb = if ps.len() == 6 {
+            obb_fit_points(Points::plain(ps))
+        } else {
+            Obb::fit(ps)
+        };
         Self {
-            obb: Obb::fit(ps),
+            obb,
             rss: Rss::fit(ps),
         }
     }
