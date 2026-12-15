@@ -12,8 +12,9 @@ use std::sync::Arc;
 use crate::Error;
 use crate::collision::NodeType;
 use crate::math::{Matrix3s, Quadrilateral, Triangle, Vec3s};
+use crate::narrowphase::support_functions::{ShapeSupportData, SupportOptions, get_convex_support};
 use crate::shape::geometric_shapes_utility::MassProperties;
-use crate::shape::{ConvexBase, Neighbors, Shape, ShapeBase, SupportWarmStartPolytope};
+use crate::shape::{ConvexBase, Neighbors, Shape, ShapeBase};
 
 /// Face of a convex polytope: vertex indices in counter-clockwise order seen from outside.
 pub trait Polygon {
@@ -189,140 +190,41 @@ impl ConvexBase {
         Ok(())
     }
 
-    /// Fills the support warm starts: the support vertices along the 6 axis directions
-    /// and the 8 cube diagonals, for polytopes with at least 32 vertices.
+    /// Fills the support warm starts: the supports along the 6 axis directions and the
+    /// 8 diagonals. Only convexes with at least 32 vertices get them.
+    ///
+    /// Each search may warm start from the entries found before it, so ties on flat
+    /// faces resolve to the same vertex indices as a hill climb over the finished table.
     pub fn build_support_warm_start(&mut self) {
         if points_of(self).len() < Self::NUM_VERTICES_LARGE_CONVEX_THRESHOLD {
             return;
         }
-        let mut directions = Vec::with_capacity(Self::NUM_SUPPORT_WARM_STARTS);
+        let mut dirs = [Vec3s::zeros(); Self::NUM_SUPPORT_WARM_STARTS];
         for i in 0..3 {
-            let mut axis = Vec3s::zeros();
-            axis[i] = 1.0;
-            directions.extend([axis, -axis]);
+            dirs[2 * i][i] = 1.0;
+            dirs[2 * i + 1][i] = -1.0;
         }
-        for e in [
+        let diagonals = [
             Vec3s::new(1.0, 1.0, 1.0),
             Vec3s::new(-1.0, 1.0, 1.0),
             Vec3s::new(-1.0, -1.0, 1.0),
             Vec3s::new(1.0, -1.0, 1.0),
-        ] {
-            directions.extend([e, -e]);
+        ];
+        for (k, ei) in diagonals.iter().enumerate() {
+            dirs[6 + 2 * k] = *ei;
+            dirs[7 + 2 * k] = -ei;
         }
-        let mut warm_starts = SupportWarmStartPolytope::default();
-        let mut state = SupportState::default();
+        let mut data = ShapeSupportData::default();
         let mut hint = 0;
-        for dir in directions {
-            let support = self.support_vertex(&dir, &mut hint, &mut state);
-            warm_starts.points.push(support);
-            warm_starts.indices.push(hint);
+        self.support_warm_starts.points.clear();
+        self.support_warm_starts.indices.clear();
+        for d in &dirs {
+            let s =
+                get_convex_support(self, d, &mut hint, &mut data, SupportOptions::NoSweptSphere);
+            self.support_warm_starts.points.push(s);
+            self.support_warm_starts.indices.push(hint);
         }
-        self.support_warm_starts = warm_starts;
     }
-
-    /// Support vertex along `dir`, by hill climbing over the neighbours from `hint` for
-    /// more than 32 vertices and by a linear scan otherwise; `hint` becomes its index.
-    fn support_vertex(&self, dir: &Vec3s, hint: &mut i32, state: &mut SupportState) -> Vec3s {
-        let pts = points_of(self);
-        let best = match &self.neighbors {
-            Some(nn) if self.num_points as usize > Self::NUM_VERTICES_LARGE_CONVEX_THRESHOLD => {
-                self.support_hill_climb(pts, nn, dir, *hint, state)
-            }
-            _ => {
-                let mut best = 0;
-                let mut maxdot = pts[0].dot(dir);
-                for (i, p) in pts.iter().enumerate().skip(1) {
-                    let dot = p.dot(dir);
-                    if dot > maxdot {
-                        maxdot = dot;
-                        best = i;
-                    }
-                }
-                best
-            }
-        };
-        // Vertex counts are u32 and hull inputs stay far below i32::MAX.
-        *hint = i32::try_from(best).unwrap_or(i32::MAX);
-        pts[best]
-    }
-
-    /// Hill climbing support search from vertex `hint`, warm started when `dir` turned
-    /// away from the last direction by more than about 25 degrees.
-    #[expect(
-        clippy::float_cmp,
-        reason = "exact ties let the search leave a first face orthogonal to dir"
-    )]
-    fn support_hill_climb(
-        &self,
-        pts: &[Vec3s],
-        nn: &Neighbors,
-        dir: &Vec3s,
-        mut hint: i32,
-        state: &mut SupportState,
-    ) -> usize {
-        const USE_WARM_START_THRESHOLD: f64 = 0.9;
-        let dir_normalized = dir.normalize();
-        let warm = &self.support_warm_starts;
-        if state.last_dir != Vec3s::zeros()
-            && !warm.points.is_empty()
-            && state.last_dir.dot(&dir_normalized) < USE_WARM_START_THRESHOLD
-        {
-            let mut maxdot = warm.points[0].dot(dir);
-            hint = warm.indices[0];
-            for (p, &i) in warm.points.iter().zip(&warm.indices).skip(1) {
-                let dot = p.dot(dir);
-                if dot > maxdot {
-                    maxdot = dot;
-                    hint = i;
-                }
-            }
-        }
-        state.last_dir = dir_normalized;
-
-        let mut current = usize::try_from(hint)
-            .ok()
-            .filter(|&h| h < pts.len())
-            .unwrap_or(0);
-        let mut maxdot = pts[current].dot(dir);
-        state.visited.clear();
-        state.visited.resize(pts.len(), false);
-        state.visited[current] = true;
-        // A first face orthogonal to dir has equal dot products; its neighbours must
-        // still be visited.
-        let mut found = true;
-        let mut loose_check = true;
-        while found {
-            found = false;
-            for &ip in &nn[current] {
-                let ip = ip as usize;
-                if state.visited[ip] {
-                    continue;
-                }
-                state.visited[ip] = true;
-                let dot = pts[ip].dot(dir);
-                let mut better = false;
-                if dot > maxdot {
-                    better = true;
-                    loose_check = false;
-                } else if loose_check && dot == maxdot {
-                    better = true;
-                }
-                if better {
-                    maxdot = dot;
-                    current = ip;
-                    found = true;
-                }
-            }
-        }
-        current
-    }
-}
-
-/// Scratch data of the hill climbing support search.
-#[derive(Default)]
-struct SupportState {
-    last_dir: Vec3s,
-    visited: Vec<bool>,
 }
 
 /// Swaps the first two vertices of `tri` if its normal points towards the centre of

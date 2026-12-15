@@ -325,6 +325,57 @@ def rotate(aabb: AABB, R: Mat3) -> AABB: ...  # noqa: N803 -- keyword name of th
 
 # ---------------------------------------------------------------- gjk.rs
 
+@final
+class GJKStatus:
+    DidNotRun: ClassVar[GJKStatus]
+    Failed: ClassVar[GJKStatus]
+    NoCollisionEarlyStopped: ClassVar[GJKStatus]
+    NoCollision: ClassVar[GJKStatus]
+    CollisionWithPenetrationInformation: ClassVar[GJKStatus]
+    Collision: ClassVar[GJKStatus]
+    def __int__(self) -> int: ...
+
+class MinkowskiDiff:
+    swept_sphere_radius: list[float]
+    normalize_support_direction: bool
+    def __init__(self) -> None: ...
+    def set(self, shape0: ShapeBase, shape1: ShapeBase, *args: Transform3s | bool) -> None: ...
+    def support0(
+        self, direction: Vec3, hint: int = 0, compute_swept_sphere_support: bool = False
+    ) -> list[float]: ...
+    def support1(
+        self, direction: Vec3, hint: int = 0, compute_swept_sphere_support: bool = False
+    ) -> list[float]: ...
+    def support(
+        self, direction: Vec3, hint: Sequence[int] = (0, 0)
+    ) -> tuple[list[float], list[float], list[int]]: ...
+
+class GJK:
+    distance: float
+    ray: list[float]
+    support_hint: list[int]
+    gjk_variant: GJKVariant
+    convergence_criterion: GJKConvergenceCriterion
+    convergence_criterion_type: GJKConvergenceCriterionType
+    def __init__(self, max_iterations: int, tolerance: float) -> None: ...
+    def reset(self, max_iterations: int, tolerance: float) -> None: ...
+    def evaluate(
+        self,
+        shape: MinkowskiDiff,
+        guess: Vec3,
+        supportHint: Sequence[int] = (0, 0),  # noqa: N803 -- keyword name of the mirrored API
+    ) -> GJKStatus: ...
+    def getTolerance(self) -> float: ...
+    def getNumMaxIterations(self) -> int: ...
+    def getNumIterations(self) -> int: ...
+    def getNumIterationsMomentumStopped(self) -> int: ...
+    def hasClosestPoints(self) -> bool: ...
+    def getWitnessPointsAndNormal(
+        self, shape: MinkowskiDiff
+    ) -> tuple[list[float], list[float], list[float]]: ...
+    def setDistanceEarlyBreak(self, dup: float) -> None: ...
+    def getGuessFromSimplex(self) -> list[float]: ...
+
 # ---------------------------------------------------------------- bvh.rs
 
 # ---------------------------------------------------------------- mesh_loader.rs
