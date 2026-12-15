@@ -28,6 +28,11 @@ impl CollisionData {
 }
 
 /// Request and result of a broad phase distance query.
+///
+/// The default distance callback runs the pair distance query into `result` and passes
+/// `result.min_distance` on as the pruning bound. The query between two shapes overwrites
+/// `min_distance` instead of keeping the smaller value, so after a manager query it holds
+/// the distance of the last pair evaluated, which need not be the smallest.
 #[derive(Clone, Debug, Default)]
 pub struct DistanceData {
     /// Request for each pair.
