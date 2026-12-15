@@ -307,4 +307,10 @@ class DistanceResult(_QueryResult):
 
 # ---------------------------------------------------------------- mesh_loader.rs
 
+class MeshLoader:
+    def __init__(self, node_type: NODE_TYPE = ...) -> None: ...
+
+class CachedMeshLoader(MeshLoader):
+    def __init__(self, node_type: NODE_TYPE = ...) -> None: ...
+
 # ---------------------------------------------------------------- broadphase.rs
