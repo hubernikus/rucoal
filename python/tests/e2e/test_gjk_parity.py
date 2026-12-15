@@ -23,6 +23,27 @@ CRITERIA = [("Default", "Relative"), ("DualityGap", "Absolute"), ("Hybrid", "Rel
 # Centre distances along one direction: separated, near contact and overlapping.
 OFFSETS_M = [2.0, 0.9, 0.6, 0.2]
 TOL = 1e-6
+# coal fixes its box inflation once per process, from the first box support direction:
+# 1 + 1e-10 if it has a zero component, else 1. rucoal always uses 1 + 1e-10. The
+# inflation shifts supports by 1e-10 m, enough to flip near-tied support hints, so
+# make coal's first box query one with zero components, as GJK's default guess is.
+
+
+def prime_box_inflation() -> bool:
+    """Fix coal's box inflation with GJK's default first direction; True if inflated.
+
+    GJK from guess x finds boxes of side 2 m, 3 m apart, at 1 m minus the inflation.
+    """
+    box, tf0, tf1 = REF.Box(2.0, 2.0, 2.0), REF.Transform3s(), REF.Transform3s()
+    tf1.setTranslation(np.array([3.0, 0.0, 0.0]))
+    md = REF.MinkowskiDiff()
+    md.set(box, box, tf0, tf1, False)  # noqa: FBT003 -- coal takes the flag only by position
+    gjk = REF.GJK(128, TOL)
+    gjk.evaluate(md, np.array([1.0, 0.0, 0.0]), np.array([0, 0], dtype=np.int32))
+    return gjk.distance < 1.0
+
+
+COAL_BOX_INFLATED = prime_box_inflation()
 
 
 def run_gjk(m: ModuleType, names: tuple[str, str], offset_m: float, settings: Obj) -> Obj:
@@ -56,6 +77,7 @@ def run_gjk(m: ModuleType, names: tuple[str, str], offset_m: float, settings: Ob
 
 def compare(impl: ModuleType, names: tuple[str, str], settings: Obj) -> None:
     """Every GJK output of a pair at every offset."""
+    assert COAL_BOX_INFLATED, "an earlier test fixed coal's box inflation to 1"
     for offset in OFFSETS_M:
         ref, got = run_gjk(REF, names, offset, settings), run_gjk(impl, names, offset, settings)
         what = f"{names} {offset} m {settings}"

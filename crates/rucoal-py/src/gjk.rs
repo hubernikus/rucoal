@@ -1,6 +1,6 @@
 //! Bindings of rucoal's GJK and Minkowski difference.
 
-use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyTypeError};
+use pyo3::exceptions::{PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 use rucoal::math::{SupportFuncGuess, Transform3s};
@@ -10,7 +10,9 @@ use rucoal::narrowphase::support_functions::{ShapeRef, SupportOptions};
 
 use crate::collision::{PyGjkConvergenceCriterion, PyGjkConvergenceCriterionType, PyGjkVariant};
 use crate::math::{PyTransform3s, list3, vec3};
-use crate::shape::{PyBox, PyCapsule, PyCone, PyCylinder, PyEllipsoid, PySphere, PyTriangleP};
+use crate::shape::{
+    PyBox, PyCapsule, PyCone, PyConvexBase, PyCylinder, PyEllipsoid, PySphere, PyTriangleP,
+};
 
 py_enum!(PyGjkStatus = GjkStatus, "GJKStatus" {
     DidNotRun = "DidNotRun",
@@ -30,11 +32,11 @@ enum Borrowed<'py> {
     Capsule(PyRef<'py, PyCapsule>),
     Cone(PyRef<'py, PyCone>),
     Cylinder(PyRef<'py, PyCylinder>),
+    Convex(PyRef<'py, PyConvexBase>),
 }
 
 impl<'py> Borrowed<'py> {
-    /// Borrows a shape GJK supports; other geometries raise `RuntimeError`, and a
-    /// convex, whose support is not bound yet, `NotImplementedError`.
+    /// Borrows a shape GJK supports; other geometries raise `RuntimeError`.
     fn new(shape: &Bound<'py, PyAny>) -> PyResult<Self> {
         macro_rules! try_cast {
             ($($py:ident => $variant:ident),*) => {$(
@@ -50,11 +52,9 @@ impl<'py> Borrowed<'py> {
             PyEllipsoid => Ellipsoid,
             PyCapsule => Capsule,
             PyCone => Cone,
-            PyCylinder => Cylinder
+            PyCylinder => Cylinder,
+            PyConvexBase => Convex
         );
-        if shape.get_type().name()?.to_str()?.starts_with("Convex") {
-            return Err(PyNotImplementedError::new_err("MinkowskiDiff of a Convex"));
-        }
         Err(PyRuntimeError::new_err("Unsupported geometric shape"))
     }
 
@@ -67,6 +67,7 @@ impl<'py> Borrowed<'py> {
             Self::Capsule(s) => (&s.0).into(),
             Self::Cone(s) => (&s.0).into(),
             Self::Cylinder(s) => (&s.0).into(),
+            Self::Convex(s) => (&s.0.base).into(),
         }
     }
 }
