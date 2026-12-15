@@ -11,6 +11,9 @@ per line, floats as repr so they parse back exactly:
   query cx cy cz r ...           query sphere, then the spheres it is a candidate with
   moved <factor> i j ...         pairs after every even sphere's centre scales by factor
   distance <factor> <d>          min distance (default callback) with centres scaled
+  chain <n> <d>                  n spheres along x, registered in order: a chain so deep that
+                                 setup rebuilds the tree top-down; then sphere records and
+                                 the min distance (default callback)
 """
 
 import pathlib
@@ -23,6 +26,7 @@ SCENES = 6
 SPHERES = 60
 MOVE = 1.5
 SPREAD = 10.0
+CHAIN = 40
 
 
 def objects(centers: np.ndarray, radii: np.ndarray) -> list:
@@ -97,10 +101,21 @@ def scene(rng: np.random.Generator) -> list[str]:
     return lines
 
 
+def chain(rng: np.random.Generator) -> list[str]:
+    """Return the records of a chain of spheres along x."""
+    centers = np.c_[np.arange(CHAIN) * 3.0, rng.uniform(-1, 1, (CHAIN, 2))]
+    radii = rng.uniform(0.2, 1.0, CHAIN)
+    cb = coal.DistanceCallBackDefault()
+    manager(objects(centers, radii)).distance(cb)
+    lines = [f"chain {fmt([CHAIN, cb.data.result.min_distance])}"]
+    return lines + [f"sphere {fmt([*c, r])}" for c, r in zip(centers, radii, strict=True)]
+
+
 def main() -> None:
     """Write the reference file."""
     rng = np.random.default_rng(20261215)
     lines = [line for _ in range(SCENES) for line in scene(rng)]
+    lines += chain(rng)
     (OUT / "dynamic_aabb_tree_spheres.txt").write_text("\n".join(lines) + "\n")
 
 

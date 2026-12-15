@@ -421,14 +421,19 @@ fn index(v: f64) -> usize {
     v as usize
 }
 
-fn reference_scenes() -> Vec<Scene> {
+/// Scenes of the reference file, and the chain with its min distance.
+fn reference_scenes() -> (Vec<Scene>, Scene, f64) {
     let mut scenes = Vec::new();
+    let mut chain_distance = None;
     for line in include_str!("../../../tests/data/dynamic_aabb_tree_spheres.txt").lines() {
         let mut words = line.split_whitespace();
         let tag = words.next().expect("tag");
         let v: Vec<f64> = words.map(|w| w.parse().expect("number")).collect();
-        if tag == "scene" {
+        if tag == "scene" || tag == "chain" {
             scenes.push(Scene::default());
+            if tag == "chain" {
+                chain_distance = Some(v[1]);
+            }
             continue;
         }
         let s = scenes.last_mut().expect("scene first");
@@ -448,12 +453,13 @@ fn reference_scenes() -> Vec<Scene> {
             _ => panic!("unknown tag {tag}"),
         }
     }
-    scenes
+    let chain = scenes.pop().expect("chain last");
+    (scenes, chain, chain_distance.expect("chain"))
 }
 
 #[test]
 fn matches_reference_scenes() {
-    let scenes = reference_scenes();
+    let (scenes, _, _) = reference_scenes();
     assert_eq!(scenes.len(), 6);
     for s in scenes {
         let objs: Vec<Obj> = s
@@ -491,4 +497,29 @@ fn matches_reference_scenes() {
         registered(&spread_objs).distance(&mut cb);
         assert!((cb.0 - reference).abs() < 1e-12, "{} vs {reference}", cb.0);
     }
+}
+
+#[test]
+fn matches_reference_after_top_down_rebuild() {
+    let (_, chain, reference) = reference_scenes();
+    let objs: Vec<Obj> = chain
+        .spheres
+        .iter()
+        .enumerate()
+        .map(|(i, &(c, r))| Obj::sphere(i, c, r))
+        .collect();
+    let mut m = Manager::new();
+    for obj in &objs {
+        m.register_object(obj.clone());
+    }
+    #[expect(clippy::cast_precision_loss, reason = "the leaf count is small")]
+    let balanced = (objs.len() as f64).log2();
+    #[expect(clippy::cast_precision_loss, reason = "the height is small")]
+    let height = m.get_tree().get_max_height() as f64;
+    assert!(height - balanced >= f64::from(m.max_tree_nonbalanced_level));
+    m.setup();
+    // The traversal order decides the result, so it checks the rebuilt tree's shape.
+    let mut cb = LastDistance(f64::MAX);
+    m.distance(&mut cb);
+    assert!((cb.0 - reference).abs() < 1e-12, "{} vs {reference}", cb.0);
 }
