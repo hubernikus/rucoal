@@ -1,0 +1,461 @@
+//! Primitive shapes as plain data.
+//!
+//! Port of coal `include/coal/shape/geometric_shapes.h` and the constructors of
+//! `src/shape/geometric_shapes.cpp`.
+//! Shapes hold only their own data plus [`ShapeBase`]; the cached AABB of coal's
+//! `CollisionGeometry` base belongs to the collision object, not to the shape.
+
+use std::sync::Arc;
+
+use crate::Error;
+use crate::collision::{NodeType, ObjectType};
+use crate::math::Vec3s;
+
+/// Data every shape has (coal `ShapeBase`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ShapeBase {
+    swept_sphere_radius: f64,
+}
+
+impl ShapeBase {
+    /// Radius of the sphere swept over the shape, in metres (0 by default).
+    #[must_use]
+    pub const fn swept_sphere_radius(&self) -> f64 {
+        self.swept_sphere_radius
+    }
+
+    /// Sets the swept-sphere radius.
+    ///
+    /// # Errors
+    /// [`Error::InvalidArgument`] if `radius` is negative.
+    pub fn set_swept_sphere_radius(&mut self, radius: f64) -> Result<(), Error> {
+        if radius < 0.0 {
+            return Err(Error::InvalidArgument(
+                "Swept-sphere radius must be positive.",
+            ));
+        }
+        self.swept_sphere_radius = radius;
+        Ok(())
+    }
+}
+
+/// Behaviour shared by all shapes (coal's virtual `ShapeBase` interface).
+pub trait Shape {
+    /// The common shape data.
+    fn base(&self) -> &ShapeBase;
+
+    /// Shape type tag (coal `getNodeType`).
+    fn node_type(&self) -> NodeType;
+
+    /// Object type tag, always [`ObjectType::Geom`] (coal `getObjectType`).
+    fn object_type(&self) -> ObjectType {
+        ObjectType::Geom
+    }
+}
+
+macro_rules! impl_shape {
+    ($($shape:ty => $node:ident),* $(,)?) => {$(
+        impl Shape for $shape {
+            fn base(&self) -> &ShapeBase {
+                &self.base
+            }
+
+            fn node_type(&self) -> NodeType {
+                NodeType::$node
+            }
+        }
+    )*};
+}
+
+impl_shape!(
+    TriangleP => GeomTriangle,
+    Box => GeomBox,
+    Sphere => GeomSphere,
+    Ellipsoid => GeomEllipsoid,
+    Capsule => GeomCapsule,
+    Cone => GeomCone,
+    Cylinder => GeomCylinder,
+    ConvexBase => GeomConvex,
+    Halfspace => GeomHalfspace,
+    Plane => GeomPlane,
+);
+
+/// Triangle given by its three vertices (coal `TriangleP`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TriangleP {
+    /// Common shape data.
+    pub base: ShapeBase,
+    /// First vertex.
+    pub a: Vec3s,
+    /// Second vertex.
+    pub b: Vec3s,
+    /// Third vertex.
+    pub c: Vec3s,
+}
+
+impl TriangleP {
+    /// Triangle with vertices `a`, `b`, `c`.
+    #[must_use]
+    pub fn new(a: Vec3s, b: Vec3s, c: Vec3s) -> Self {
+        Self {
+            base: ShapeBase::default(),
+            a,
+            b,
+            c,
+        }
+    }
+}
+
+/// Box centred at the origin (coal `Box`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Box {
+    /// Common shape data.
+    pub base: ShapeBase,
+    /// Half side lengths in metres.
+    pub half_side: Vec3s,
+}
+
+impl Box {
+    /// Box with side lengths `x`, `y`, `z`.
+    #[must_use]
+    pub fn new(x: f64, y: f64, z: f64) -> Self {
+        Self::from_half_side(Vec3s::new(x / 2.0, y / 2.0, z / 2.0))
+    }
+
+    /// Box with side lengths `side`.
+    #[must_use]
+    pub fn from_side(side: &Vec3s) -> Self {
+        Self::from_half_side(side / 2.0)
+    }
+
+    fn from_half_side(half_side: Vec3s) -> Self {
+        Self {
+            base: ShapeBase::default(),
+            half_side,
+        }
+    }
+}
+
+/// Sphere centred at the origin (coal `Sphere`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sphere {
+    /// Common shape data.
+    pub base: ShapeBase,
+    /// Radius in metres.
+    pub radius: f64,
+}
+
+impl Sphere {
+    /// Sphere of radius `radius`.
+    #[must_use]
+    pub fn new(radius: f64) -> Self {
+        Self {
+            base: ShapeBase::default(),
+            radius,
+        }
+    }
+}
+
+/// Axis-aligned ellipsoid centred at the origin (coal `Ellipsoid`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ellipsoid {
+    /// Common shape data.
+    pub base: ShapeBase,
+    /// Radii along x, y, z in metres.
+    pub radii: Vec3s,
+}
+
+impl Ellipsoid {
+    /// Ellipsoid with radii `rx`, `ry`, `rz`.
+    #[must_use]
+    pub fn new(rx: f64, ry: f64, rz: f64) -> Self {
+        Self::from_radii(Vec3s::new(rx, ry, rz))
+    }
+
+    /// Ellipsoid with radii `radii`.
+    #[must_use]
+    pub fn from_radii(radii: Vec3s) -> Self {
+        Self {
+            base: ShapeBase::default(),
+            radii,
+        }
+    }
+}
+
+/// Capsule along z centred at the origin (coal `Capsule`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Capsule {
+    /// Common shape data.
+    pub base: ShapeBase,
+    /// Radius in metres.
+    pub radius: f64,
+    /// Half length of the segment in metres.
+    pub half_length: f64,
+}
+
+impl Capsule {
+    /// Capsule of `radius` with segment length `lz`.
+    #[must_use]
+    pub fn new(radius: f64, lz: f64) -> Self {
+        Self {
+            base: ShapeBase::default(),
+            radius,
+            half_length: lz / 2.0,
+        }
+    }
+}
+
+/// Cone along z centred at the origin, apex at `+half_length` (coal `Cone`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cone {
+    /// Common shape data.
+    pub base: ShapeBase,
+    /// Base radius in metres.
+    pub radius: f64,
+    /// Half height in metres.
+    pub half_length: f64,
+}
+
+impl Cone {
+    /// Cone of base `radius` and height `lz`.
+    #[must_use]
+    pub fn new(radius: f64, lz: f64) -> Self {
+        Self {
+            base: ShapeBase::default(),
+            radius,
+            half_length: lz / 2.0,
+        }
+    }
+}
+
+/// Cylinder along z centred at the origin (coal `Cylinder`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cylinder {
+    /// Common shape data.
+    pub base: ShapeBase,
+    /// Radius in metres.
+    pub radius: f64,
+    /// Half height in metres.
+    pub half_length: f64,
+}
+
+impl Cylinder {
+    /// Cylinder of `radius` and height `lz`.
+    #[must_use]
+    pub fn new(radius: f64, lz: f64) -> Self {
+        Self {
+            base: ShapeBase::default(),
+            radius,
+            half_length: lz / 2.0,
+        }
+    }
+}
+
+/// Indices of the neighbours of a convex vertex (coal `ConvexBase::Neighbors`).
+pub type Neighbors = Vec<u32>;
+
+/// Points and vertex indices that warm-start the support function
+/// (coal `ConvexBase::SupportWarmStartPolytope`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SupportWarmStartPolytope {
+    /// Support points.
+    pub points: Vec<Vec3s>,
+    /// Vertex index of each support point.
+    pub indices: Vec<i32>,
+}
+
+/// Convex polytope (coal `ConvexBase`).
+///
+/// Data only: building it (`initialize`, `convexHull`, support warm starts) comes
+/// with the convex hull and support function tracks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ConvexBase {
+    /// Common shape data.
+    pub base: ShapeBase,
+    /// Vertices, shared between clones.
+    pub points: Option<Arc<Vec<Vec3s>>>,
+    /// Number of vertices.
+    pub num_points: u32,
+    /// Unit outward face normals.
+    pub normals: Option<Arc<Vec<Vec3s>>>,
+    /// Face offsets: a point `x` is inside face `i` if `normals[i] . x <= offsets[i]`.
+    pub offsets: Option<Arc<Vec<f64>>>,
+    /// Number of normals and offsets.
+    pub num_normals_and_offsets: u32,
+    /// Neighbouring vertices of each vertex.
+    pub neighbors: Option<Arc<Vec<Neighbors>>>,
+    /// Centre of the vertices.
+    pub center: Vec3s,
+    /// Support function warm starts.
+    pub support_warm_starts: SupportWarmStartPolytope,
+}
+
+impl ConvexBase {
+    /// Number of vertices above which the support function uses hill climbing.
+    pub const NUM_VERTICES_LARGE_CONVEX_THRESHOLD: usize = 32;
+    /// Number of support warm starts.
+    pub const NUM_SUPPORT_WARM_STARTS: usize = 14;
+}
+
+/// Normalises `(n, d)`, or falls back to `x = 0` for a zero normal
+/// (coal `Halfspace::unitNormalTest`, `Plane::unitNormalTest`).
+fn unit_normal(n: Vec3s, d: f64) -> (Vec3s, f64) {
+    let l = n.norm();
+    if l > 0.0 {
+        let inv_l = 1.0 / l;
+        (n * inv_l, d * inv_l)
+    } else {
+        (Vec3s::x(), 0.0)
+    }
+}
+
+/// Half-space `n . x <= d` (coal `Halfspace`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Halfspace {
+    /// Common shape data.
+    pub base: ShapeBase,
+    /// Unit normal, pointing out of the half-space.
+    pub n: Vec3s,
+    /// Offset in metres.
+    pub d: f64,
+}
+
+impl Default for Halfspace {
+    fn default() -> Self {
+        Self::from_unit_normal((Vec3s::x(), 0.0))
+    }
+}
+
+impl Halfspace {
+    /// Half-space `n . x <= d`, normalised.
+    #[must_use]
+    pub fn new(n: Vec3s, d: f64) -> Self {
+        Self::from_unit_normal(unit_normal(n, d))
+    }
+
+    /// Half-space `a x + b y + c z <= d`, normalised.
+    #[must_use]
+    pub fn from_coefficients(a: f64, b: f64, c: f64, d: f64) -> Self {
+        Self::new(Vec3s::new(a, b, c), d)
+    }
+
+    fn from_unit_normal((n, d): (Vec3s, f64)) -> Self {
+        Self {
+            base: ShapeBase::default(),
+            n,
+            d,
+        }
+    }
+}
+
+/// Plane `n . x = d` (coal `Plane`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plane {
+    /// Common shape data.
+    pub base: ShapeBase,
+    /// Unit normal.
+    pub n: Vec3s,
+    /// Offset in metres.
+    pub d: f64,
+}
+
+impl Default for Plane {
+    fn default() -> Self {
+        Self::from_unit_normal((Vec3s::x(), 0.0))
+    }
+}
+
+impl Plane {
+    /// Plane `n . x = d`, normalised.
+    #[must_use]
+    pub fn new(n: Vec3s, d: f64) -> Self {
+        Self::from_unit_normal(unit_normal(n, d))
+    }
+
+    /// Plane `a x + b y + c z = d`, normalised.
+    #[must_use]
+    pub fn from_coefficients(a: f64, b: f64, c: f64, d: f64) -> Self {
+        Self::new(Vec3s::new(a, b, c), d)
+    }
+
+    fn from_unit_normal((n, d): (Vec3s, f64)) -> Self {
+        Self {
+            base: ShapeBase::default(),
+            n,
+            d,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swept_sphere_radius_rejects_negative() {
+        let mut s = Sphere::new(1.0);
+        assert_eq!(s.base.swept_sphere_radius(), 0.0);
+        assert!(s.base.set_swept_sphere_radius(-0.1).is_err());
+        s.base.set_swept_sphere_radius(0.2).unwrap();
+        assert_eq!(s.base().swept_sphere_radius(), 0.2);
+        assert_ne!(s, Sphere::new(1.0));
+    }
+
+    #[test]
+    fn constructors_store_half_lengths() {
+        assert_eq!(Box::new(1.0, 2.0, 3.0).half_side, Vec3s::new(0.5, 1.0, 1.5));
+        assert_eq!(
+            Box::from_side(&Vec3s::new(1.0, 2.0, 3.0)),
+            Box::new(1.0, 2.0, 3.0)
+        );
+        assert_eq!(Capsule::new(0.1, 2.0).half_length, 1.0);
+        assert_eq!(Cone::new(0.1, 3.0).half_length, 1.5);
+        assert_eq!(
+            Cylinder::new(0.4, 1.0),
+            Cylinder {
+                base: ShapeBase::default(),
+                radius: 0.4,
+                half_length: 0.5
+            }
+        );
+        assert_eq!(
+            Ellipsoid::new(1.0, 2.0, 3.0).radii,
+            Vec3s::new(1.0, 2.0, 3.0)
+        );
+        assert_eq!(Sphere::new(0.3).radius, 0.3);
+        let t = TriangleP::new(Vec3s::x(), Vec3s::y(), Vec3s::z());
+        assert_eq!((t.a, t.b, t.c), (Vec3s::x(), Vec3s::y(), Vec3s::z()));
+    }
+
+    #[test]
+    fn halfspace_and_plane_are_normalised() {
+        let h = Halfspace::from_coefficients(0.0, 0.0, 2.0, 4.0);
+        assert_eq!((h.n, h.d), (Vec3s::z(), 2.0));
+        let p = Plane::new(Vec3s::new(0.0, 3.0, 0.0), 6.0);
+        assert_eq!((p.n, p.d), (Vec3s::y(), 2.0));
+        let zero = Plane::new(Vec3s::zeros(), 1.0);
+        assert_eq!((zero.n, zero.d), (Vec3s::x(), 0.0));
+        assert_eq!(Halfspace::new(Vec3s::zeros(), 1.0), Halfspace::default());
+    }
+
+    #[test]
+    fn node_and_object_types() {
+        let shapes: [(&dyn Shape, NodeType); 10] = [
+            (&TriangleP::default(), NodeType::GeomTriangle),
+            (&Box::default(), NodeType::GeomBox),
+            (&Sphere::default(), NodeType::GeomSphere),
+            (&Ellipsoid::default(), NodeType::GeomEllipsoid),
+            (&Capsule::default(), NodeType::GeomCapsule),
+            (&Cone::default(), NodeType::GeomCone),
+            (&Cylinder::default(), NodeType::GeomCylinder),
+            (&ConvexBase::default(), NodeType::GeomConvex),
+            (&Halfspace::default(), NodeType::GeomHalfspace),
+            (&Plane::default(), NodeType::GeomPlane),
+        ];
+        for (shape, node) in shapes {
+            assert_eq!(shape.node_type(), node);
+            assert_eq!(shape.object_type(), ObjectType::Geom);
+            assert_eq!(shape.base().swept_sphere_radius(), 0.0);
+        }
+    }
+}

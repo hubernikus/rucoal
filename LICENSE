@@ -2,6 +2,12 @@ BSD 3-Clause License
 
 Copyright (c) 2026, the rucoal authors
 
+Portions ported from coal (https://github.com/coal-library/coal):
+Copyright (c) 2008-2014, Willow Garage, Inc.
+Copyright (c) 2014-2015, Open Source Robotics Foundation
+Copyright (c) 2014-2023, CNRS
+Copyright (c) 2018-2025, INRIA
+
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
 

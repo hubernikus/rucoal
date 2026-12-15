@@ -3,9 +3,39 @@
 //!
 //! All lengths are in metres.
 
+pub mod bv;
+pub mod bvh;
+pub mod collision;
+pub mod math;
+pub mod narrowphase;
+pub mod shape;
+pub mod traversal;
+
+use std::fmt;
+
 use nalgebra::Isometry3;
 
+/// Error for invalid arguments, where coal throws `std::invalid_argument`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// An argument is out of its valid range; the message is coal's.
+    InvalidArgument(&'static str),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidArgument(msg) => f.write_str(msg),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
 /// A sphere centred at its local origin.
+///
+/// Placeholder from the workspace setup, kept for the tests that use it.
+/// The ported shape is [`shape::Sphere`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sphere {
     /// Radius in metres.
