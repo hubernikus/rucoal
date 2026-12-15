@@ -3,10 +3,12 @@
 //!
 //! All lengths are in metres.
 
+pub mod broadphase;
 pub mod bv;
 pub mod bvh;
 pub mod collision;
 pub mod math;
+pub mod mesh_loader;
 pub mod narrowphase;
 pub mod shape;
 pub mod traversal;
