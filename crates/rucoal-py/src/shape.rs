@@ -4,6 +4,8 @@ use pyo3::PyClass;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 use rucoal::collision::{NodeType, ObjectType};
+use rucoal::math::Matrix3s;
+use rucoal::shape::geometric_shapes_utility::MassProperties;
 use rucoal::shape::{
     Box, Capsule, Cone, Cylinder, Ellipsoid, Halfspace, Plane, Shape, Sphere, TriangleP,
 };
@@ -52,6 +54,11 @@ pub(crate) struct PyCollisionGeometry;
 #[pyclass(name = "ShapeBase", module = "rucoal", extends = PyCollisionGeometry, subclass)]
 pub(crate) struct PyShapeBase;
 
+/// 3x3 matrix as nested rows.
+fn rows(m: &Matrix3s) -> [[f64; 3]; 3] {
+    m.transpose().into()
+}
+
 /// Initializer of a shape class with its `ShapeBase` and `CollisionGeometry` bases.
 fn shape_init<T: PyClass<BaseType = PyShapeBase>>(shape: T) -> PyClassInitializer<T> {
     PyClassInitializer::from(PyCollisionGeometry)
@@ -60,7 +67,7 @@ fn shape_init<T: PyClass<BaseType = PyShapeBase>>(shape: T) -> PyClassInitialize
 }
 
 /// Defines a Python shape class extending `ShapeBase`, with coal's `ShapeBase` methods,
-/// the copy constructor, the constructor overloads in `new` and `methods`.
+/// the mass properties every shape has, the copy constructor, the constructor overloads in `new` and `methods`.
 macro_rules! shape_class {
     ($py:ident = $rust:ident, $name:literal, new($args:ident) $new:block, { $($methods:tt)* }) => {
         #[pyclass(name = $name, module = "rucoal", extends = PyShapeBase, eq)]
@@ -102,6 +109,26 @@ macro_rules! shape_class {
             #[pyo3(name = "clone")]
             fn py_clone<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, Self>> {
                 Bound::new(py, shape_init(self.clone()))
+            }
+
+            #[pyo3(name = "computeVolume")]
+            fn compute_volume(&self) -> f64 {
+                self.0.compute_volume()
+            }
+
+            #[pyo3(name = "computeCOM")]
+            fn compute_com(&self) -> [f64; 3] {
+                list3(&self.0.compute_com())
+            }
+
+            #[pyo3(name = "computeMomentofInertia")]
+            fn compute_moment_of_inertia(&self) -> [[f64; 3]; 3] {
+                rows(&self.0.compute_moment_of_inertia())
+            }
+
+            #[pyo3(name = "computeMomentofInertiaRelatedToCOM")]
+            fn compute_moment_of_inertia_related_to_com(&self) -> [[f64; 3]; 3] {
+                rows(&self.0.compute_moment_of_inertia_related_to_com())
             }
 
             $($methods)*
