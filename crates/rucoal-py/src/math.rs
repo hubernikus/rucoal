@@ -23,7 +23,7 @@ fn mat3(rows: [[f64; 3]; 3]) -> Matrix3s {
 }
 
 /// 3x3 matrix as nested rows.
-fn rows3(m: &Matrix3s) -> [[f64; 3]; 3] {
+pub(crate) fn rows3(m: &Matrix3s) -> [[f64; 3]; 3] {
     std::array::from_fn(|i| std::array::from_fn(|j| m[(i, j)]))
 }
 
