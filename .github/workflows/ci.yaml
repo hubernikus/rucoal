@@ -18,16 +18,16 @@ jobs:
       - uses: actions/cache@v4
         id: image
         with:
-          path: ${{ runner.temp }}/rucoal-dev.tar.zst
+          path: ${{ runner.temp }}/rucoal-dev.tar
           key: image-${{ runner.os }}-${{ hashFiles('Dockerfile', '.dockerignore', 'pyproject.toml') }}
       - name: Load the dev image
         if: steps.image.outputs.cache-hit == 'true'
-        run: zstd -dc "$RUNNER_TEMP/rucoal-dev.tar.zst" | docker load
+        run: docker load -i "$RUNNER_TEMP/rucoal-dev.tar"
       - name: Build and save the dev image
         if: steps.image.outputs.cache-hit != 'true'
         run: |
           docker build -t rucoal-dev .
-          docker save rucoal-dev | zstd -T0 -o "$RUNNER_TEMP/rucoal-dev.tar.zst"
+          docker save -o "$RUNNER_TEMP/rucoal-dev.tar" rucoal-dev
       # Dockerfile pins the toolchain and OS, so its hash keys them.
       - uses: actions/cache@v4
         with:
