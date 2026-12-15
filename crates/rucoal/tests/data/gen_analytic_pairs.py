@@ -18,7 +18,8 @@ Each output line holds whitespace-separated fields:
 with rotations row-major. Shape parameters are the coal constructor arguments
 (sphere: radius; capsule, cone, cylinder: radius lz; box: x y z; ellipsoid: rx ry rz;
 triangle: a b c; halfspace, plane: n d; convex: the number of vertices, then the
-vertices, all of them on the hull) followed by the swept-sphere radius.
+vertices, all of them on the hull; hull: as convex, which the test builds with its
+neighbours) followed by the swept-sphere radius.
 """
 
 import sys
@@ -43,7 +44,7 @@ def make(kind: str, params: list[float]) -> object:
     v = np.asarray
     if kind in {"sphere", "capsule", "cylinder", "cone", "ellipsoid", "box"}:
         s = getattr(coal, kind.capitalize())(*args)
-    elif kind == "convex":
+    elif kind in {"convex", "hull"}:
         pts = coal.StdVec_Vec3s()
         for p in np.reshape(args[1:], (-1, 3)):
             pts.append(p)
@@ -106,6 +107,8 @@ def random_params(kind: str) -> list[float]:
     elif kind == "convex":
         # Above 32 vertices the support search climbs over neighbours.
         p = convex(int(rng.choice([12, 40])), list(u(0.1, 0.6, size=3)))
+    elif kind == "hull":
+        p = convex(40, list(u(0.1, 0.6, size=3)))
     elif kind == "triangle":
         p = list(u(-0.6, 0.6, size=9))
     else:
@@ -223,12 +226,15 @@ FIXED = {
 
 
 CONVEX = convex(12, [0.2, 0.3, 0.25])
+# Above 32 vertices a hull with neighbours takes the hill-climbing support.
+HULL = convex(40, [0.3, 0.25, 0.2])
 # Lowest point (local z) of each shape of the support pairs, for the touching cases.
 SUPPORT_SHAPES = {
     "box": ([1, 2, 3], 1.5),
     "capsule": ([0.3, 1], 0.8),
     "cone": ([0.3, 1], 0.5),
     "convex": (CONVEX, -min(CONVEX[3::3])),
+    "hull": (HULL, -min(HULL[3::3])),
     "cylinder": ([0.3, 1], 0.5),
     "ellipsoid": ([0.3, 0.4, 0.5], 0.5),
     "sphere": ([0.5], 0.5),
@@ -252,7 +258,14 @@ def support_cases(unbounded: str, kind: str) -> dict:
     return cases
 
 
-SUPPORT = {(u, k): support_cases(u, k) for u in ("halfspace", "plane") for k in SUPPORT_SHAPES}
+# The hull pairs come last so that adding them left the earlier random draws unchanged.
+SUPPORT = {
+    (u, k): support_cases(u, k)
+    for u in ("halfspace", "plane")
+    for k in SUPPORT_SHAPES
+    if k != "hull"
+}
+HULLS = {(u, "hull"): support_cases(u, "hull") for u in ("halfspace", "plane")}
 TRIANGLES = {
     ("triangle", "triangle"): {
         "separated": ([*TRI, 0], [*TRI, 0], pose([0, 0, 0]), pose([0.1, 0.1, 0.5], TILT)),
@@ -316,7 +329,7 @@ def write(out: Path, fixed: dict) -> None:
 def main() -> None:
     """Write both reference files; the second draws its random cases after the first."""
     write(OUT, FIXED)
-    write(OUT_2, SUPPORT | TRIANGLES)
+    write(OUT_2, SUPPORT | TRIANGLES | HULLS)
 
 
 if __name__ == "__main__":

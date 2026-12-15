@@ -57,7 +57,7 @@ mod tests {
             "sphere" => 1,
             "capsule" | "cylinder" | "cone" => 2,
             "box" | "ellipsoid" => 3,
-            "convex" => {
+            "convex" | "hull" => {
                 let num_points: usize = it.next().unwrap().trim_end_matches(".0").parse().unwrap();
                 3 * num_points
             }
@@ -87,6 +87,12 @@ mod tests {
                     points: Some(Arc::new(points)),
                     ..ConvexBase::default()
                 })
+            }
+            "hull" => {
+                let points: Vec<Vec3s> = p[..n].chunks(3).map(vec3).collect();
+                let hull = ConvexBase::convex_hull(&points, false, None).unwrap().base;
+                assert!(hull.neighbors.is_some(), "hull without neighbours");
+                Shape::Convex(hull)
             }
             _ => Shape::Plane(Plane::new(vec3(&p[0..3]), p[3])),
         };
@@ -292,6 +298,7 @@ mod tests {
     }
 
     /// The pairs of a half-space or plane with a convex shape, and the triangle pair.
+    /// A `hull` is a convex built with its neighbours, so its support climbs over them.
     #[test]
     fn support_and_triangle_pairs_match_reference() {
         let mut cases = std::collections::BTreeMap::<String, Vec<String>>::new();
@@ -324,7 +331,7 @@ mod tests {
                 cases.entry(pair).or_default().push(case.to_owned());
             }
         }
-        assert_eq!(cases.len(), 33, "pairs in the data: {:?}", cases.keys());
+        assert_eq!(cases.len(), 37, "pairs in the data: {:?}", cases.keys());
         for (pair, names) in &cases {
             for required in ["separated", "touching", "penetrating", "random0"] {
                 assert!(
