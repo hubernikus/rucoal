@@ -10,7 +10,7 @@ use rucoal::shape::{
 };
 
 use crate::math::{list3, rows3, vec3};
-use crate::{copy_arg, no_overload, value_error};
+use crate::{Reduced, copy_arg, from_state, no_overload, reduce, value_error};
 
 py_enum!(PyObjectType = ObjectType, "OBJECT_TYPE" {
     Unknown = "OT_UNKNOWN",
@@ -123,6 +123,15 @@ macro_rules! shape_class {
             #[pyo3(name = "computeMomentofInertiaRelatedToCOM")]
             fn compute_moment_of_inertia_related_to_com(&self) -> [[f64; 3]; 3] {
                 rows3(&self.0.compute_moment_of_inertia_related_to_com())
+            }
+
+            fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Reduced<'py>> {
+                reduce(slf.as_any(), &slf.borrow().0)
+            }
+
+            fn __setstate__(&mut self, state: &[u8]) -> PyResult<()> {
+                self.0 = from_state(state)?;
+                Ok(())
             }
 
             $($methods)*

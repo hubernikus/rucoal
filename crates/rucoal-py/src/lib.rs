@@ -6,7 +6,9 @@
 use pyo3::PyClass;
 use pyo3::exceptions::{PyDeprecationWarning, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyTuple;
+use pyo3::types::{PyBytes, PyTuple, PyType};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 /// Defines a Python enum mirroring a rucoal enum, with conversions both ways.
 macro_rules! py_enum {
@@ -81,6 +83,21 @@ fn value_error(e: rucoal::Error) -> PyErr {
 /// Emits a `DeprecationWarning` for deprecated attributes.
 fn deprecated(py: Python<'_>, msg: &std::ffi::CStr) -> PyResult<()> {
     PyErr::warn(py, &py.get_type::<PyDeprecationWarning>(), msg, 1)
+}
+
+/// Pickle reduction: the class, called without arguments on unpickling, and the
+/// `MessagePack` state then passed to `__setstate__`.
+type Reduced<'py> = (Bound<'py, PyType>, (), Bound<'py, PyBytes>);
+
+/// `__reduce__` of a class wrapping the serializable `value`.
+fn reduce<'py, T: Serialize>(obj: &Bound<'py, PyAny>, value: &T) -> PyResult<Reduced<'py>> {
+    let state = rmp_serde::to_vec(value).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    Ok((obj.get_type(), (), PyBytes::new(obj.py(), &state)))
+}
+
+/// Value of a pickle state made by [`reduce`].
+fn from_state<T: DeserializeOwned>(state: &[u8]) -> PyResult<T> {
+    rmp_serde::from_slice(state).map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
 /// Native module behind the `rucoal` Python package.
