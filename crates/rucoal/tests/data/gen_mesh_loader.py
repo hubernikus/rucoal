@@ -93,6 +93,7 @@ CASES: list[tuple[str, bytes | str, tuple[float, float, float]]] = [
         "v 1,5 -0 +3.\nv inf 0 0\nf 1 2 3\n",
         (1, 1, 1),
     ),
+    ("continued_empty_line.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3 \\\n\nf 1 2 9\n", (1, 1, 1)),
     ("points.obj", "v 0 0 0\nv 1 0 0\np 1\np 2\n", (1, 1, 1)),
     ("comments.obj", "# nothing here\n# but comments\n", (1, 1, 1)),
     ("bad_number.stl", "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 x 0\n", (1, 1, 1)),

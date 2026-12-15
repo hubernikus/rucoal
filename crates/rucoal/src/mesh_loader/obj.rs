@@ -71,6 +71,8 @@ struct Model {
 /// Splits `data` into lines, each ending in `\n`, joining lines that end in a backslash.
 ///
 /// Every `\r`, `\n`, `\f` and NUL ends a line, so `\r\n` also yields an empty line.
+/// The byte after a joined line break is always kept, even a line end, so a continuation
+/// followed by an empty line swallows the line after it.
 fn data_lines(data: &[u8]) -> Vec<Vec<u8>> {
     let mut lines = Vec::new();
     let mut pos = 0;
@@ -84,6 +86,10 @@ fn data_lines(data: &[u8]) -> Vec<Vec<u8>> {
                     pos += 1;
                 }
                 pos += 1;
+                if let Some(&kept) = data.get(pos) {
+                    line.push(kept);
+                    pos += 1;
+                }
             } else if is_line_end(c) {
                 break;
             } else {
@@ -574,6 +580,17 @@ mod tests {
         let continued = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 \\\n3\n";
         assert_eq!(
             face_sizes(&read_str(continued).unwrap_or_default()),
+            [vec![vec![3]]]
+        );
+    }
+
+    #[test]
+    fn a_continuation_keeps_the_next_byte_even_a_line_end() {
+        // The empty line after the backslash joins the face, which then ends at its `\n`;
+        // the out-of-range face after it is swallowed.
+        let text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3 \\\n\nf 1 2 9\n";
+        assert_eq!(
+            face_sizes(&read_str(text).unwrap_or_default()),
             [vec![vec![3]]]
         );
     }
