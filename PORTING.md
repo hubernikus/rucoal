@@ -77,6 +77,49 @@ Goal: coal's public `collide()` / `distance()` on `CollisionObject`s.
 - Q height fields (~1.1k with traversal), then octree (needs an octomap replacement; decide then).
 - Other broadphase variants only on demand.
 
+## Where to add code
+Layout set up in M0, so tracks add or fill files and rarely touch shared ones.
+
+### Rust (`crates/rucoal/src/`)
+- One Rust file per coal file, snake_case: `include/coal/X/Y.h` + `src/X/Y.cpp` -> `<module>/y.rs`.
+- Modules: `math`, `shape`, `bv`, `bvh`, `narrowphase`, `traversal`, `collision`.
+- Files for the per-item parallel tracks already exist with only a doc comment, declared in their `mod.rs`.
+  Fill them; do not edit `mod.rs`.
+  - B: `narrowphase/distance/<pair>.rs`, one per coal `src/distance/<pair>.cpp` (26 files).
+    Put the pair's functions from `src/narrowphase/details.h` in the same file.
+  - C: `bv/{aabb,obb,rss,obbrss,kios,kdop}.rs`.
+- Single-owner tracks add their files plus one `pub mod` line:
+  - A: `narrowphase/{support_functions,minkowski_difference,gjk,narrowphase}.rs`.
+  - D: `bvh/`; T: `traversal/`; E: `narrowphase/intersect.rs`.
+  - F: `shape/geometric_shapes_utility.rs`, as `impl` blocks on the shape structs.
+    This includes the inline methods of `geometric_shapes.h` not ported in M0:
+    volume, inertia, COM, inflation, `Halfspace`/`Plane` `signedDistance` and `distance`.
+  - G: `shape/convex.rs`; it fills `ConvexBase` and may reshape its fields.
+  - X: `collision/collision.rs`, `collision/distance.rs`, and `CollisionGeometry`/`CollisionObject` in `collision/collision_object.rs`.
+  - P: `collision/contact_patch.rs`.
+- Inheritance becomes composition: `shape.base` (`ShapeBase`), `request.query` (`QueryRequest`), `result.query` (`QueryResult`).
+- Generic code over shapes uses the `Shape` trait (`base()`, `node_type()`).
+- Shapes hold only their own data and `ShapeBase`.
+  coal's `CollisionGeometry` fields (`aabb_local`, `aabb_center`, `aabb_radius`, ...) belong to X's `CollisionGeometry`, as do the `o1`/`o2` pointers of `Contact` and `DistanceResult`.
+- Errors where coal throws `std::invalid_argument` return `rucoal::Error::InvalidArgument` with coal's message.
+- `rucoal::Sphere` and `rucoal::sphere_sphere_distance` at the crate root are the pre-M0 placeholder.
+  Existing tests use them; remove them only with the user's permission to change those tests.
+
+### Python bindings (`crates/rucoal-py/src/`)
+- One file per area (`math.rs`, `shape.rs`, `collision.rs`), each with a `register` function.
+- New class in an existing area: add it to the file and one `m.add_class` line in its `register`.
+- New area: add `<area>.rs`, `mod <area>;` and one `<area>::register(m)?` line in `lib.rs`.
+- Helpers: `py_enum!` mirrors a rucoal enum; `shape_class!` adds coal's `ShapeBase` methods;
+  `query_request_class!`/`query_result_class!` add coal's `QueryRequest`/`QueryResult` attributes;
+  `copy_arg` and `no_overload` implement coal's overloaded constructors (`#[pyo3(signature = (*args))]`).
+- Vectors cross as lists (`math::vec3`, `math::list3`); coal returns numpy arrays, so tests compare with `np.asarray`.
+- `python/rucoal/__init__.py` star-imports the native module: no edit needed.
+- `python/rucoal/_rucoal.pyi` has one section per binding file, headed by a dashed comment naming the file.
+  Add each signature to the section of the file that defines the binding.
+  coal's camelCase names are allowed in the stub by per-file ruff ignores.
+- Parity tests: `python/tests/e2e/test_<feature>_parity.py`.
+  coal needs numpy arrays for Eigen arguments; rucoal also accepts lists.
+
 ## Parallel work in practice
 - One worktree per track: `git -C ~/Code/rucoal worktree add <track> -b <type>/<track>`.
 - Every worktree builds and tests in its own `./dev.sh` container (separate `target/`).
