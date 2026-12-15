@@ -14,5 +14,35 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+      # The key covers the whole build context (.dockerignore admits only pyproject.toml).
+      - uses: actions/cache@v4
+        id: image
+        with:
+          path: ${{ runner.temp }}/rucoal-dev.tar
+          key: image-${{ runner.os }}-${{ hashFiles('Dockerfile', '.dockerignore', 'pyproject.toml') }}
+      - name: Load the dev image
+        if: steps.image.outputs.cache-hit == 'true'
+        run: docker load -i "$RUNNER_TEMP/rucoal-dev.tar"
+      - name: Build and save the dev image
+        if: steps.image.outputs.cache-hit != 'true'
+        run: |
+          docker build -t rucoal-dev .
+          docker save -o "$RUNNER_TEMP/rucoal-dev.tar" rucoal-dev
+      # Dockerfile pins the toolchain and OS, so its hash keys them.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/cargo-registry
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Dockerfile') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ hashFiles('Dockerfile') }}-
+      # Backs dev.sh's named registry volume with a cacheable host directory.
+      - name: Bind the cargo registry volume
+        run: |
+          mkdir -p "$RUNNER_TEMP/cargo-registry"
+          docker volume create --driver local --opt type=none --opt o=bind \
+            --opt device="$RUNNER_TEMP/cargo-registry" rucoal-cargo-registry
       - name: Lint and test in the dev container
+        env:
+          RUCOAL_SKIP_IMAGE_BUILD: 1
         run: ./dev.sh make ci
