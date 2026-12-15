@@ -671,9 +671,12 @@ fn quickhull(points: &[Vec3s], eps: f64) -> Result<(Vec<Facet>, EdgeOwner), Erro
 /// Hull of `points` with coplanar triangles merged into polygonal faces and points
 /// inside faces or edges dropped; `triangulate` fans the faces into triangles.
 fn hull_faces(points: &[Vec3s], triangulate: bool) -> Result<HullFaces, Error> {
-    // Rounding error of a point-plane distance at the scale of the input.
+    // Qhull's default visibility and coplanarity distance in 3D: twice the rounding
+    // error of a point-plane distance at the scale of the input.
     let max_abs = points.iter().fold(Vec3s::zeros(), |m, p| m.sup(&p.abs()));
-    let eps = f64::EPSILON * (3.0 * max_abs.sum() + max_abs.max());
+    let max_dist_sum = (3.0_f64.sqrt() * max_abs.max()).min(max_abs.sum());
+    let dist_round = f64::EPSILON * (3.0 * max_dist_sum * 1.01 + max_abs.max());
+    let eps = 2.0 * dist_round;
     let (facets, edge_owner) = quickhull(points, eps)?;
 
     // Merge neighbouring triangles that lie in each other's plane.
