@@ -2,10 +2,11 @@
 # Run a command in the rucoal dev container (a shell when no command is given).
 # CARGO_BUILD_JOBS defaults to the cores divided by the running rucoal containers + 1,
 # so parallel worktrees share the machine instead of each using every core.
+# RUCOAL_SKIP_IMAGE_BUILD=1 uses the existing rucoal-dev image as is (CI loads it from its cache).
 set -euo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
 image=rucoal-dev
-docker build -q -t "$image" "$root" >/dev/null
+[ "${RUCOAL_SKIP_IMAGE_BUILD:-0}" = 1 ] || docker build -q -t "$image" "$root" >/dev/null
 if [ -z "${CARGO_BUILD_JOBS:-}" ]; then
     running=$(docker ps -q --filter ancestor="$image" | wc -l)
     CARGO_BUILD_JOBS=$(($(nproc) / (running + 1)))
