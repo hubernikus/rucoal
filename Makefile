@@ -1,6 +1,8 @@
 # Run inside the dev container: ./dev.sh make <target>
 # PYTHON=0 skips building and checking the Python bindings.
 PYTHON ?= 1
+# maturin sets PYO3_* env vars that dirty pyo3 in target/, so it gets its own target dir.
+MATURIN_TARGET := CARGO_TARGET_DIR=target/maturin
 NO_PY := $(if $(filter 0,$(PYTHON)),--exclude rucoal-py,)
 
 .PHONY: build wheel fmt lint test ci
@@ -8,7 +10,7 @@ NO_PY := $(if $(filter 0,$(PYTHON)),--exclude rucoal-py,)
 build:
 	cargo build --workspace --all-targets --all-features $(NO_PY)
 ifneq ($(PYTHON),0)
-	maturin develop
+	$(MATURIN_TARGET) maturin develop
 endif
 
 wheel:
@@ -32,7 +34,7 @@ endif
 test: build
 	cargo test --workspace --all-features $(NO_PY)
 ifneq ($(PYTHON),0)
-	pytest
+	$(MATURIN_TARGET) pytest
 endif
 
 ci: lint test
