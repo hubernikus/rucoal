@@ -143,10 +143,11 @@ fn close_kios(got: &Kios, want: &Kios, what: &str) {
 }
 
 fn request(margin: f64, brk: f64) -> CollisionRequest {
-    let mut req = CollisionRequest::default();
-    req.security_margin = margin;
-    req.break_distance = brk;
-    req
+    CollisionRequest {
+        security_margin: margin,
+        break_distance: brk,
+        ..CollisionRequest::default()
+    }
 }
 
 #[test]
