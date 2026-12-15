@@ -252,7 +252,7 @@ impl Cylinder {
 /// Indices of the neighbours of a convex vertex.
 pub type Neighbors = Vec<u32>;
 
-/// Points and vertex indices that warm-start the support function
+/// Points and vertex indices that warm-start the support function.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SupportWarmStartPolytope {
     /// Support points.
@@ -294,7 +294,7 @@ impl ConvexBase {
     pub const NUM_SUPPORT_WARM_STARTS: usize = 14;
 }
 
-/// Normalises `(n, d)`, or falls back to `x = 0` for a zero normal
+/// Normalises `(n, d)`, or falls back to `x = 0` for a zero normal.
 fn unit_normal(n: Vec3s, d: f64) -> (Vec3s, f64) {
     let l = n.norm();
     if l > 0.0 {
