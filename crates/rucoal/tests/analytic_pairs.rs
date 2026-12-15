@@ -1,7 +1,8 @@
 //! Analytic shape-pair distances against reference values computed with coal 3.0.3.
 //!
 //! `data/analytic_pairs.txt` and `data/analytic_pairs_2.txt` are written by
-//! `data/gen_analytic_pairs.py`; see its docstring for the line format. A line of two different shapes also checks the reversed order.
+//! `data/gen_analytic_pairs.py`; see its docstring for the line format.
+//! A line of two different shapes also checks the reversed order.
 
 // Helpers sit in a test module so the test-only unwrap and panic allowances apply.
 #[cfg(test)]
