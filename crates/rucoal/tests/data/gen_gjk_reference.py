@@ -139,9 +139,15 @@ def main() -> None:
         tf1 = random_tf(rng, rng.normal(size=3) * 0.1)
         tf2 = random_tf(rng, tf1.getTranslation() + rng.normal(size=3))
         # Move shape 2 along the normal so the gap is exact; the normal is a property
-        # of the pair, so the tight-tolerance run gives it accurately.
-        precise = distance(s1, tf1, s2, tf2, request("DefaultGJK", CRITERIA[0], 1e-12))
-        n = np.asarray(precise.normal)
+        # of the pair, so a tight-tolerance run gives it accurately. EPA can fail at the
+        # tightest tolerance and return -max with a NaN normal; loosen it then.
+        for tol in (1e-12, 1e-10, 1e-8):
+            precise = distance(s1, tf1, s2, tf2, request("DefaultGJK", CRITERIA[0], tol))
+            n = np.asarray(precise.normal)
+            if abs(precise.min_distance) < 1e3 and np.isfinite(n).all():
+                break
+        else:
+            raise RuntimeError(f"{n1}-{n2} {place}: no usable placement")
         tf2.setTranslation(tf2.getTranslation() - (precise.min_distance - gap) * n)
         for i, s in enumerate((s1, s2)):
             s.setSweptSphereRadius(swept[i])

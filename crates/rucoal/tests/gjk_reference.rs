@@ -118,8 +118,7 @@ fn transform((r, t): &Tf) -> Transform3s {
     Transform3s::new(Matrix3s::from_fn(|i, j| r[i][j]), Vec3s::from(*t))
 }
 
-/// Largest difference, relative for coordinates above 1: degenerate EPA results reach
-/// 1e307 m, and the port reproduces them too.
+/// Largest difference, relative for coordinates above 1.
 fn max_diff(a: &Vec3s, b: &[f64; 3]) -> f64 {
     a.iter()
         .zip(b)
