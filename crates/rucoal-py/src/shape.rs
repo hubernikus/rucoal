@@ -59,7 +59,7 @@ fn shape_init<T: PyClass<BaseType = PyShapeBase>>(shape: T) -> PyClassInitialize
         .add_subclass(shape)
 }
 
-/// Defines a Python shape class extending `ShapeBase`, with the `ShapeBase` methods,
+/// Defines a Python shape class extending `ShapeBase`, with coal's `ShapeBase` methods,
 /// the copy constructor, the constructor overloads in `new` and `methods`.
 macro_rules! shape_class {
     ($py:ident = $rust:ident, $name:literal, new($args:ident) $new:block, { $($methods:tt)* }) => {
