@@ -6,7 +6,7 @@ NO_PY := $(if $(filter 0,$(PYTHON)),--exclude rucoal-py,)
 .PHONY: build wheel fmt lint test ci
 
 build:
-	cargo build --workspace --all-targets $(NO_PY)
+	cargo build --workspace --all-targets --all-features $(NO_PY)
 ifneq ($(PYTHON),0)
 	maturin develop
 endif
