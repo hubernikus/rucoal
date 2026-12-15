@@ -4,7 +4,9 @@ use std::f64::consts::PI;
 use std::ops::{Add, AddAssign};
 
 use super::aabb::{Aabb, ConvertBv, enclosing_aabb};
-use super::obb::{Obb, covariance, eigen_column, eigen_or_zero, max_mid};
+use super::obb::Obb;
+use crate::bvh::bv_fitter::principal_axes;
+use crate::bvh::bvh_utility::{get_covariance, get_radius_and_origin_and_rectangle_size};
 use crate::collision::CollisionRequest;
 use crate::math::{Matrix3s, Transform3s, Vec3s};
 
@@ -974,155 +976,16 @@ impl Add for Rss {
         let mut v = [Vec3s::zeros(); 16];
         v[..8].copy_from_slice(&box_corners(&other));
         v[8..].copy_from_slice(&box_corners(&self));
-        let m = covariance(&v);
-        let (s, e) = eigen_or_zero(&m);
-        let (max, mid) = max_mid(&s);
-        let mut bv = Self::default();
-        bv.axes.set_column(0, &eigen_column(&e, max));
-        bv.axes.set_column(1, &eigen_column(&e, mid));
-        bv.axes.set_column(
-            2,
-            &Vec3s::new(
-                e[1][max] * e[2][mid] - e[1][mid] * e[2][max],
-                e[0][mid] * e[2][max] - e[0][max] * e[2][mid],
-                e[0][max] * e[1][mid] - e[0][mid] * e[1][max],
-            ),
-        );
-        let (tr, length, radius) = radius_origin_rectangle(&v, &bv.axes);
-        bv.tr = tr;
-        bv.length = length;
-        bv.radius = radius;
-        bv
-    }
-}
-
-/// Origin, side lengths and radius of the swept rectangle with the given axes
-/// around a point set.
-///
-/// The radius is half the spread along the third axis; the rectangle grows
-/// until every point, corners included, is within the radius.
-#[expect(clippy::similar_names, reason = "min/max pairs per axis")]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one pass per growth step, as the reference"
-)]
-pub(crate) fn radius_origin_rectangle(ps: &[Vec3s], axes: &Matrix3s) -> (Vec3s, [f64; 2], f64) {
-    let pts: Vec<[f64; 3]> = ps
-        .iter()
-        .map(|v| {
-            [
-                axes.column(0).dot(v),
-                axes.column(1).dot(v),
-                axes.column(2).dot(v),
-            ]
-        })
-        .collect();
-    let half_chord = |radsqr: f64, dz: f64| (radsqr - dz * dz).max(0.0).sqrt();
-
-    let mut minz = pts[0][2];
-    let mut maxz = minz;
-    for p in &pts[1..] {
-        let z = p[2];
-        if z < minz {
-            minz = z;
-        } else if z > maxz {
-            maxz = z;
+        let axes = principal_axes(&get_covariance(&v, None, None, None));
+        let (tr, length, radius) =
+            get_radius_and_origin_and_rectangle_size(&v, None, None, None, &axes);
+        Self {
+            axes,
+            tr,
+            length,
+            radius,
         }
     }
-    let r = 0.5 * (maxz - minz);
-    let radsqr = r * r;
-    #[expect(
-        clippy::manual_midpoint,
-        reason = "rounds and overflows like the reference"
-    )]
-    let cz = 0.5 * (maxz + minz);
-
-    // Initial extents along an axis from its extreme points, then grown.
-    let grow_axis = |k: usize| {
-        let (mut minindex, mut maxindex) = (0, 0);
-        let mut mintmp = pts[0][k];
-        let mut maxtmp = mintmp;
-        for (i, p) in pts.iter().enumerate().skip(1) {
-            if p[k] < mintmp {
-                minindex = i;
-                mintmp = p[k];
-            } else if p[k] > maxtmp {
-                maxindex = i;
-                maxtmp = p[k];
-            }
-        }
-        let mut lo = pts[minindex][k] + half_chord(radsqr, pts[minindex][2] - cz);
-        let mut hi = pts[maxindex][k] - half_chord(radsqr, pts[maxindex][2] - cz);
-        for p in &pts {
-            if p[k] < lo {
-                let x = p[k] + half_chord(radsqr, p[2] - cz);
-                if x < lo {
-                    lo = x;
-                }
-            } else if p[k] > hi {
-                let x = p[k] - half_chord(radsqr, p[2] - cz);
-                if x > hi {
-                    hi = x;
-                }
-            }
-        }
-        (lo, hi)
-    };
-    let (mut minx, mut maxx) = grow_axis(0);
-    let (mut miny, mut maxy) = grow_axis(1);
-
-    // Points beyond a corner: grow both sides along the diagonal.
-    let a = 0.5f64.sqrt();
-    for p in &pts {
-        let dzz = (cz - p[2]) * (cz - p[2]);
-        if p[0] > maxx {
-            if p[1] > maxy {
-                let dx = p[0] - maxx;
-                let dy = p[1] - maxy;
-                let mut u = dx * a + dy * a;
-                let t = (a * u - dx) * (a * u - dx) + (a * u - dy) * (a * u - dy) + dzz;
-                u -= (radsqr - t).max(0.0).sqrt();
-                if u > 0.0 {
-                    maxx += u * a;
-                    maxy += u * a;
-                }
-            } else if p[1] < miny {
-                let dx = p[0] - maxx;
-                let dy = p[1] - miny;
-                let mut u = dx * a - dy * a;
-                let t = (a * u - dx) * (a * u - dx) + (-a * u - dy) * (-a * u - dy) + dzz;
-                u -= (radsqr - t).max(0.0).sqrt();
-                if u > 0.0 {
-                    maxx += u * a;
-                    miny -= u * a;
-                }
-            }
-        } else if p[0] < minx {
-            if p[1] > maxy {
-                let dx = p[0] - minx;
-                let dy = p[1] - maxy;
-                let mut u = dy * a - dx * a;
-                let t = (-a * u - dx) * (-a * u - dx) + (a * u - dy) * (a * u - dy) + dzz;
-                u -= (radsqr - t).max(0.0).sqrt();
-                if u > 0.0 {
-                    minx -= u * a;
-                    maxy += u * a;
-                }
-            } else if p[1] < miny {
-                let dx = p[0] - minx;
-                let dy = p[1] - miny;
-                let mut u = -dx * a - dy * a;
-                let t = (-a * u - dx) * (-a * u - dx) + (-a * u - dy) * (-a * u - dy) + dzz;
-                u -= (radsqr - t).max(0.0).sqrt();
-                if u > 0.0 {
-                    minx -= u * a;
-                    miny -= u * a;
-                }
-            }
-        }
-    }
-    let origin = axes * Vec3s::new(minx, miny, cz);
-    (origin, [(maxx - minx).max(0.0), (maxy - miny).max(0.0)], r)
 }
 
 /// Rotation and translation of `b2` placed at `(r0, t0)` in the frame of `b1`

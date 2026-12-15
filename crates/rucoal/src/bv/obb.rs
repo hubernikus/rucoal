@@ -1,13 +1,13 @@
-//! Oriented bounding box, with the separating axis tests and the point-set
-//! fitting helpers shared with the swept-sphere rectangle.
+//! Oriented bounding box, with the separating axis tests.
 
 use std::ops::{Add, AddAssign};
 
 use nalgebra::Vector4;
 
 use super::aabb::{Aabb, ConvertBv, enclosing_aabb, positive_squared_norm};
+use crate::bvh::bv_fitter::principal_axes;
+use crate::bvh::bvh_utility::{get_covariance, get_extent_and_center};
 use crate::collision::CollisionRequest;
-use crate::math::tools::eigen;
 use crate::math::{Matrix3s, Transform3s, Vec3s};
 
 /// Box with orthonormal axes, centre and half extents.
@@ -168,76 +168,6 @@ fn compute_vertices(b: &Obb) -> [Vec3s; 8] {
     .map(|(x, y, z)| b.to + ext_axes * Vec3s::new(x, y, z))
 }
 
-/// Covariance matrix (unnormalised) of a point set.
-pub(crate) fn covariance(ps: &[Vec3s]) -> Matrix3s {
-    let mut s1 = Vec3s::zeros();
-    let mut s2 = Matrix3s::zeros();
-    for p in ps {
-        s1 += p;
-        s2[(0, 0)] += p[0] * p[0];
-        s2[(1, 1)] += p[1] * p[1];
-        s2[(2, 2)] += p[2] * p[2];
-        s2[(0, 1)] += p[0] * p[1];
-        s2[(0, 2)] += p[0] * p[2];
-        s2[(1, 2)] += p[1] * p[2];
-    }
-    #[expect(clippy::cast_precision_loss, reason = "point counts are small")]
-    let n_points = ps.len() as f64;
-    let mut m = Matrix3s::zeros();
-    m[(0, 0)] = s2[(0, 0)] - s1[0] * s1[0] / n_points;
-    m[(1, 1)] = s2[(1, 1)] - s1[1] * s1[1] / n_points;
-    m[(2, 2)] = s2[(2, 2)] - s1[2] * s1[2] / n_points;
-    m[(0, 1)] = s2[(0, 1)] - s1[0] * s1[1] / n_points;
-    m[(1, 2)] = s2[(1, 2)] - s1[1] * s1[2] / n_points;
-    m[(0, 2)] = s2[(0, 2)] - s1[0] * s1[2] / n_points;
-    m[(1, 0)] = m[(0, 1)];
-    m[(2, 0)] = m[(0, 2)];
-    m[(2, 1)] = m[(1, 2)];
-    m
-}
-
-/// Eigenvalues and row-wise eigenvectors of `m`, zeros if the iteration fails.
-pub(crate) fn eigen_or_zero(m: &Matrix3s) -> ([f64; 3], [Vec3s; 3]) {
-    eigen(m).unwrap_or(([0.0; 3], [Vec3s::zeros(); 3]))
-}
-
-/// Indices of the largest and the middle eigenvalue.
-pub(crate) fn max_mid(s: &[f64; 3]) -> (usize, usize) {
-    let (min, max) = if s[0] > s[1] { (1, 0) } else { (0, 1) };
-    if s[2] < s[min] {
-        (max, min)
-    } else if s[2] > s[max] {
-        (2, max)
-    } else {
-        (max, 2)
-    }
-}
-
-/// Eigenvector `i` from row-wise eigenvectors.
-pub(crate) fn eigen_column(e: &[Vec3s; 3], i: usize) -> Vec3s {
-    Vec3s::new(e[0][i], e[1][i], e[2][i])
-}
-
-/// Centre and half extents of the box with the given axes around a point set.
-pub(crate) fn extent_and_center(ps: &[Vec3s], axes: &Matrix3s) -> (Vec3s, Vec3s) {
-    let mut min_coord = Vec3s::repeat(f64::MAX);
-    let mut max_coord = Vec3s::repeat(-f64::MAX);
-    for p in ps {
-        let proj = axes.transpose() * p;
-        for j in 0..3 {
-            if proj[j] > max_coord[j] {
-                max_coord[j] = proj[j];
-            }
-            if proj[j] < min_coord[j] {
-                min_coord[j] = proj[j];
-            }
-        }
-    }
-    let center = axes * (max_coord + min_coord) / 2.0;
-    let extent = (max_coord - min_coord) / 2.0;
-    (center, extent)
-}
-
 /// Merge of boxes far apart: first axis along the centre offset, the others
 /// from the covariance of the corners projected onto the orthogonal plane.
 fn merge_largedist(b1: &Obb, b2: &Obb) -> Obb {
@@ -248,12 +178,10 @@ fn merge_largedist(b1: &Obb, b2: &Obb) -> Obb {
     let axis0 = (b1.to - b2.to).normalize();
     b.axes.set_column(0, &axis0);
     let vertex_proj = vertex.map(|v| v - axis0 * v.dot(&axis0));
-    let m = covariance(&vertex_proj);
-    let (s, e) = eigen_or_zero(&m);
-    let (max, mid) = max_mid(&s);
-    b.axes.set_column(1, &eigen_column(&e, max));
-    b.axes.set_column(2, &eigen_column(&e, mid));
-    let (center, extent) = extent_and_center(&vertex, &b.axes);
+    let axes = principal_axes(&get_covariance(&vertex_proj, None, None, None));
+    b.axes.set_column(1, &axes.column(0));
+    b.axes.set_column(2, &axes.column(1));
+    let (center, extent) = get_extent_and_center(&vertex, None, None, None, &b.axes);
     b.to = center;
     b.extent = extent;
     b
@@ -669,11 +597,14 @@ pub(crate) mod tests {
             v(0.0, 2.0, 0.0),
             v(0.0, -2.0, 0.0),
         ];
-        let m = covariance(&ps);
+        let m = get_covariance(&ps, None, None, None);
         assert_eq!(m, Matrix3s::from_diagonal(&v(2.0, 8.0, 0.0)));
-        let (s, _) = eigen_or_zero(&m);
-        assert_eq!(max_mid(&s), (1, 0));
-        let (c, e) = extent_and_center(&ps, &Matrix3s::identity());
+        let axes = principal_axes(&m);
+        assert_eq!(
+            (axes.column(0), axes.column(1)),
+            (Vec3s::y().column(0), Vec3s::x().column(0))
+        );
+        let (c, e) = get_extent_and_center(&ps, None, None, None, &Matrix3s::identity());
         assert_eq!((c, e), (v(0.0, 0.0, 0.0), v(1.0, 2.0, 0.0)));
     }
 }
