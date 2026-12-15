@@ -288,6 +288,8 @@ fn merge_smalldist(b1: &Obb, b2: &Obb) -> Obb {
         let diff = vertex - b.to;
         for j in 0..3 {
             let dot = diff.dot(&b.axes.column(j));
+            // The first corner only sets the maximum, so on near-ties the result
+            // depends on the last bit of `dot` and may not enclose every corner.
             if dot > pmax[j] {
                 pmax[j] = dot;
             } else if dot < pmin[j] {
