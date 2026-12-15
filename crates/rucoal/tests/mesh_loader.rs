@@ -90,7 +90,7 @@ fn cache_reloads_changed_files_only() {
         .and_then(|f| f.set_modified(modified))
         .ok();
     let changed = loader.load(&path, &one);
-    assert_eq!(changed.map(|tv| tv.vertices[1].x), Ok(2.0));
+    assert_eq!(changed.map(|m| m.base().vertices()[1].x), Ok(2.0));
     std::fs::remove_dir_all(&dir).ok();
 }
 

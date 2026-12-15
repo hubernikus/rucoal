@@ -1,8 +1,8 @@
 //! Mesh loading from STL and OBJ files.
 //!
 //! [`load_polyhedron_from_resource`] reads a file into a [`TriangleAndVertices`]: vertices in
-//! metres after scaling, and triangles indexing them. A BVH model takes both vectors as one
-//! sub-model.
+//! metres after scaling, and triangles indexing them. [`MeshLoader`] builds a BVH model of
+//! both vectors as one sub-model.
 //!
 //! Files read exactly as the reference loader reads them, down to the order of vertices and
 //! triangles and the rounding of every number: every face corner first becomes its own vertex,
@@ -22,6 +22,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use crate::bvh::AnyBvhModel;
 use crate::collision::NodeType;
 use crate::math::{Triangle, Vec3s};
 use post_process::{Node, Vec3f};
@@ -172,30 +173,21 @@ impl MeshLoader {
         self.bv_type
     }
 
-    /// Loads the mesh at `path`, scaled per axis.
+    /// Loads the mesh at `path`, scaled per axis, into a built BVH model.
     ///
     /// # Errors
     ///
     /// [`Error::InvalidArgument`] if the bounding volume type is not one of a BVH model, or
     /// as [`load_polyhedron_from_resource`].
-    pub fn load(
-        &self,
-        path: impl AsRef<Path>,
-        scale: &Vec3s,
-    ) -> Result<TriangleAndVertices, Error> {
-        match self.bv_type {
-            NodeType::BvAabb
-            | NodeType::BvObb
-            | NodeType::BvRss
-            | NodeType::BvKios
-            | NodeType::BvObbrss
-            | NodeType::BvKdop16
-            | NodeType::BvKdop18
-            | NodeType::BvKdop24 => load_polyhedron_from_resource(path, scale),
-            _ => Err(Error::InvalidArgument(
-                "Unhandled bouding volume type.".to_owned(),
-            )),
-        }
+    pub fn load(&self, path: impl AsRef<Path>, scale: &Vec3s) -> Result<AnyBvhModel, Error> {
+        let mut model = AnyBvhModel::new(self.bv_type)
+            .ok_or_else(|| Error::InvalidArgument("Unhandled bouding volume type.".to_owned()))?;
+        let tv = load_polyhedron_from_resource(path, scale)?;
+        // Build steps only fail out of order, which cannot happen on a fresh model.
+        let _ = model.begin_model(0, 0);
+        let _ = model.base_mut().add_sub_model(&tv.vertices, &tv.triangles);
+        let _ = model.end_model();
+        Ok(model)
     }
 }
 
@@ -231,14 +223,14 @@ impl PartialEq for Key {
 
 impl Eq for Key {}
 
-/// Cached mesh and the modification time of its file when it was loaded.
+/// Cached model and the modification time of its file when it was loaded.
 #[derive(Clone, Debug)]
 struct Value {
-    model: Arc<TriangleAndVertices>,
+    model: Arc<AnyBvhModel>,
     mtime: Option<SystemTime>,
 }
 
-/// Mesh loader that returns the cached mesh while its file is unchanged.
+/// Mesh loader that returns the cached model while its file is unchanged.
 #[derive(Clone, Debug, Default)]
 pub struct CachedMeshLoader {
     loader: MeshLoader,
@@ -261,8 +253,8 @@ impl CachedMeshLoader {
         self.loader.bv_type
     }
 
-    /// Loads the mesh at `path`, scaled per axis, or returns the cached one if the file has
-    /// the modification time it had when cached.
+    /// Loads the mesh at `path`, scaled per axis, into a BVH model, or returns the cached
+    /// model if the file has the modification time it had when cached.
     ///
     /// # Errors
     ///
@@ -271,7 +263,7 @@ impl CachedMeshLoader {
         &mut self,
         path: impl AsRef<Path>,
         scale: &Vec3s,
-    ) -> Result<Arc<TriangleAndVertices>, Error> {
+    ) -> Result<Arc<AnyBvhModel>, Error> {
         let path = path.as_ref();
         let key = Key {
             scale: [scale.x, scale.y, scale.z],
