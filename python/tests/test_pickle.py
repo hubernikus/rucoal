@@ -65,3 +65,14 @@ def test_query_types_not_pickled() -> None:
     for cls in (rucoal.CollisionRequest, rucoal.DistanceResult):
         with pytest.raises(TypeError):
             pickle.dumps(cls())
+
+
+def test_state_of_same_layout_rejected() -> None:
+    """Shapes with the same fields do not load each other's state."""
+    capsule = rucoal.Capsule(0.25, 0.7)
+    for other in (rucoal.Cone(0.35, 0.7), rucoal.Cylinder(0.3, 0.6)):
+        with pytest.raises(ValueError, match="Capsule"):
+            capsule.__setstate__(other.__reduce__()[2])
+    with pytest.raises(ValueError, match="Halfspace"):
+        rucoal.Halfspace([1.0, 0.0, 0.0], 1.0).__setstate__(rucoal.Plane().__reduce__()[2])
+    assert capsule == rucoal.Capsule(0.25, 0.7)

@@ -129,8 +129,8 @@ macro_rules! shape_class {
                 reduce(slf.as_any(), &slf.borrow().0)
             }
 
-            fn __setstate__(&mut self, state: &[u8]) -> PyResult<()> {
-                self.0 = from_state(state)?;
+            fn __setstate__(slf: &Bound<'_, Self>, state: &[u8]) -> PyResult<()> {
+                slf.borrow_mut().0 = from_state(slf.as_any(), state)?;
                 Ok(())
             }
 
