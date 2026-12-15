@@ -25,6 +25,7 @@ Core crate `crates/rucoal`, Python bindings `crates/rucoal-py` (PyO3, maturin) e
 - An `#[allow]` or `# noqa` needs a comment stating why.
 
 ## Porting
+- Follow `PORTING.md` for order, tracks and milestones.
 - Port coal faithfully, function by function; do not redesign algorithms.
 - Name the coal source a ported function comes from in its doc comment.
 - Lengths are metres; make other units explicit in names (`_deg`, `_mm`).
