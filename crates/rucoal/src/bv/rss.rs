@@ -11,6 +11,7 @@ use crate::math::{Matrix3s, Transform3s, Vec3s};
 /// Rectangle `[0, length[0]] x [0, length[1]]` in the plane of the first two
 /// axes, starting at `tr`, swept by a sphere of radius `radius`.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Rss {
     /// Orientation; the third column is the rectangle normal.
     pub axes: Matrix3s,

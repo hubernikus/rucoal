@@ -31,6 +31,7 @@ pub trait ConvertBv<T> {
 
 /// Box in 3D space spanned by two diagonal corners.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Aabb {
     /// Minimum corner.
     pub min: Vec3s,

@@ -12,6 +12,7 @@ use crate::math::{Matrix3s, Transform3s, Vec3s};
 
 /// Box with orthonormal axes, centre and half extents.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Obb {
     /// Orientation; column `i` is axis `i`.
     pub axes: Matrix3s,

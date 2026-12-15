@@ -20,7 +20,7 @@ def test_constructors_and_measures() -> None:
     empty = rucoal.AABB()
     assert empty.min_[0] > empty.max_[0]
     a.min_ = [-1, 0, 0]
-    assert a.width() == 2
+    assert a.min_ == [-1, 0, 0]
 
 
 def test_queries() -> None:

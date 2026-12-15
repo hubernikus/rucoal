@@ -9,6 +9,7 @@ use crate::math::{Matrix3s, Transform3s, Vec3s};
 
 /// Sphere of a [`Kios`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct KiosSphere {
     /// Centre.
     pub o: Vec3s,
@@ -44,6 +45,7 @@ fn enclose_sphere(s0: &KiosSphere, s1: &KiosSphere) -> KiosSphere {
 
 /// Bounding volume: the intersection of `num_spheres` spheres and a box.
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Kios {
     /// Spheres; only the first `num_spheres` are used.
     pub spheres: [KiosSphere; Self::MAX_NUM_SPHERES],

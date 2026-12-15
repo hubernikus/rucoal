@@ -7,7 +7,7 @@ use rucoal::bv::aabb::{self, Aabb};
 use rucoal::math::Matrix3s;
 
 use crate::math::{list3, vec3};
-use crate::{copy_arg, no_overload};
+use crate::{Reduced, copy_arg, from_state, no_overload, reduce};
 
 /// Python `AABB`.
 #[pyclass(name = "AABB", module = "rucoal", eq)]
@@ -149,6 +149,15 @@ impl PyAabb {
             let p = vec3(other.extract()?);
             slf.borrow_mut().0 += p;
         }
+        Ok(())
+    }
+
+    fn __reduce__<'py>(slf: &Bound<'py, Self>) -> PyResult<Reduced<'py>> {
+        reduce(slf.as_any(), &slf.borrow().0)
+    }
+
+    fn __setstate__(slf: &Bound<'_, Self>, state: &[u8]) -> PyResult<()> {
+        slf.borrow_mut().0 = from_state(slf.as_any(), state)?;
         Ok(())
     }
 

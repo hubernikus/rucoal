@@ -11,6 +11,7 @@ use crate::math::{Matrix3s, Transform3s, Vec3s};
 
 /// Oriented box and swept rectangle bounding the same geometry.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Obbrss {
     /// Box, for containment and overlap.
     pub obb: Obb,
