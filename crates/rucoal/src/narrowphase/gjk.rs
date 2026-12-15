@@ -1461,40 +1461,39 @@ impl Epa {
 impl ConvexBase {
     /// Fills the support warm starts: the supports along the 6 axis directions and the
     /// 8 diagonals. Only convexes with at least 32 vertices get them.
+    ///
+    /// Each search may warm start from the entries found before it, so ties on flat
+    /// faces resolve to the same vertex indices as a hill climb over the finished table.
     pub fn build_support_warm_start(&mut self) {
         let num_points = self.points.as_ref().map_or(0, |p| p.len());
         if num_points < Self::NUM_VERTICES_LARGE_CONVEX_THRESHOLD {
             return;
         }
-        let mut data = ShapeSupportData::default();
-        let mut hint = 0;
-        let mut points = Vec::with_capacity(Self::NUM_SUPPORT_WARM_STARTS);
-        let mut indices = Vec::with_capacity(Self::NUM_SUPPORT_WARM_STARTS);
-        let mut dirs = Vec::with_capacity(Self::NUM_SUPPORT_WARM_STARTS);
+        let mut dirs = [Vec3s::zeros(); Self::NUM_SUPPORT_WARM_STARTS];
         for i in 0..3 {
-            let mut axis = Vec3s::zeros();
-            axis[i] = 1.0;
-            dirs.push(axis);
-            axis[i] = -1.0;
-            dirs.push(axis);
+            dirs[2 * i][i] = 1.0;
+            dirs[2 * i + 1][i] = -1.0;
         }
-        for ei in [
+        let diagonals = [
             Vec3s::new(1.0, 1.0, 1.0),
             Vec3s::new(-1.0, 1.0, 1.0),
             Vec3s::new(-1.0, -1.0, 1.0),
             Vec3s::new(1.0, -1.0, 1.0),
-        ] {
-            dirs.push(ei);
-            dirs.push(-ei);
+        ];
+        for (k, ei) in diagonals.iter().enumerate() {
+            dirs[6 + 2 * k] = *ei;
+            dirs[7 + 2 * k] = -ei;
         }
+        let mut data = ShapeSupportData::default();
+        let mut hint = 0;
+        self.support_warm_starts.points.clear();
+        self.support_warm_starts.indices.clear();
         for d in &dirs {
             let s =
                 get_convex_support(self, d, &mut hint, &mut data, SupportOptions::NoSweptSphere);
-            points.push(s);
-            indices.push(hint);
+            self.support_warm_starts.points.push(s);
+            self.support_warm_starts.indices.push(hint);
         }
-        self.support_warm_starts.points = points;
-        self.support_warm_starts.indices = indices;
     }
 }
 
