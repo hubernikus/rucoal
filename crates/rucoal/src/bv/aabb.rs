@@ -560,7 +560,10 @@ mod tests {
         let (a, b) = sample();
         let m = BoundingVolume::merge(&a, &b);
         assert_eq!(m, a + b);
-        assert_eq!((BoundingVolume::min(&m), BoundingVolume::max(&m)), (&m.min, &m.max));
+        assert_eq!(
+            (BoundingVolume::min(&m), BoundingVolume::max(&m)),
+            (&m.min, &m.max)
+        );
         assert_eq!(BoundingVolume::merge(&Aabb::default(), &a), a);
         assert!(BoundingVolume::contain(&m, &a));
         assert_eq!(BoundingVolume::distance(&a, &b), a.distance(&b, None));
