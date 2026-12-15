@@ -1,4 +1,3 @@
-# ruff: noqa: INP001 -- standalone script, not part of a package
 """Write coal's dynamic AABB tree results on random sphere scenes for the Rust tests.
 
 Run in the dev container: ./dev.sh python crates/rucoal/tests/data/gen_dynamic_aabb_tree.py

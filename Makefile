@@ -18,16 +18,16 @@ wheel:
 
 fmt:
 	cargo fmt --all
-	ruff format python
-	ruff check --fix python
+	ruff format
+	ruff check --fix
 
 lint:
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets --all-features $(NO_PY) -- -D warnings
 	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps $(NO_PY)
 ifneq ($(PYTHON),0)
-	ruff format --check python
-	ruff check python
+	ruff format --check
+	ruff check
 	ty check
 endif
 

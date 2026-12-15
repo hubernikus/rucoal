@@ -1,4 +1,3 @@
-# ruff: noqa: INP001 -- standalone script, not part of a package
 """Generate reference values for the analytic shape pairs with coal 3.0.3.
 
 Run in the dev container from the repo root:
@@ -42,23 +41,13 @@ def make(kind: str, params: list[float]) -> object:
     """Build a coal shape from flat parameters; the last one is the swept-sphere radius."""
     *args, ssr = params
     v = np.asarray
-    if kind == "sphere":
-        s = coal.Sphere(args[0])
-    elif kind == "capsule":
-        s = coal.Capsule(args[0], args[1])
-    elif kind == "cylinder":
-        s = coal.Cylinder(args[0], args[1])
-    elif kind == "cone":
-        s = coal.Cone(args[0], args[1])
-    elif kind == "ellipsoid":
-        s = coal.Ellipsoid(*args)
+    if kind in {"sphere", "capsule", "cylinder", "cone", "ellipsoid", "box"}:
+        s = getattr(coal, kind.capitalize())(*args)
     elif kind == "convex":
         pts = coal.StdVec_Vec3s()
         for p in np.reshape(args[1:], (-1, 3)):
             pts.append(p)
         s = coal.ConvexBase.convexHull(pts, False, None)
-    elif kind == "box":
-        s = coal.Box(*args)
     elif kind == "triangle":
         s = coal.TriangleP(v(args[0:3]), v(args[3:6]), v(args[6:9]))
     elif kind == "halfspace":
@@ -171,10 +160,16 @@ FIXED = {
         "bottom_rim": ([0.5, 0.03], [0.3, 1, 0.02], pose([0.8, 0, -1.0]), pose([0, 0, 0])),
         "on_rim": ([0.5, 0], [0.3, 1, 0], pose([0.3, 0, 0.5]), pose([0, 0, 0])),
         "centre_on_top_rim": (
-            [0.5, 0], [0.3, 1, 0.02], pose([0.300000001, 0, 0.500000001]), pose([0, 0, 0])
+            [0.5, 0],
+            [0.3, 1, 0.02],
+            pose([0.300000001, 0, 0.500000001]),
+            pose([0, 0, 0]),
         ),
         "centre_on_bottom_rim": (
-            [0.5, 0.01], [0.3, 1, 0], pose([0.300000001, 0, -0.500000001]), pose([0, 0, 0])
+            [0.5, 0.01],
+            [0.3, 1, 0],
+            pose([0.300000001, 0, -0.500000001]),
+            pose([0, 0, 0]),
         ),
         "on_axis": ([0.5, 0], [0.3, 1, 0], pose([0, 0, 0.1]), pose([0, 0, 0])),
     },
@@ -264,7 +259,10 @@ TRIANGLES = {
         "touching": ([*TRI, 0], [*TRI, 0], pose([0, 0, 0]), pose([0.1, 0.1, 0.0])),
         "penetrating": ([*TRI, 0], [*TRI, 0], pose([0, 0, 0]), pose([0.1, 0.1, -0.2], TILT)),
         "vertex_above": (
-            [*TRI, 0], [0, 0, 0, 0, 0, 1, 1, 1, 0, 0], pose([0, 0, 0]), pose([0.4, 0.4, 0.1])
+            [*TRI, 0],
+            [0, 0, 0, 0, 0, 1, 1, 1, 0, 0],
+            pose([0, 0, 0]),
+            pose([0.4, 0.4, 0.1]),
         ),
         "swept": ([*TRI, 0.1], [*TRI, 0.2], pose([0, 0, 0]), pose([0.1, 0.1, 0.5], TILT)),
     },
