@@ -36,7 +36,7 @@ const fn need_nesterov_normalize_heuristic(shape: ShapeRef<'_>) -> bool {
 }
 
 /// Swept-sphere radius GJK and EPA account for after convergence, and whether the
-/// shape is a convex using hill climbing. Resets the support data of large convexes.
+/// shape is a convex using hill climbing. Resets the last direction of large convexes.
 fn shape_setup(
     shape: ShapeRef<'_>,
     options: SupportOptions,
@@ -53,8 +53,7 @@ fn shape_setup(
         ShapeRef::Convex(c)
             if c.num_points as usize > ConvexBase::NUM_VERTICES_LARGE_CONVEX_THRESHOLD =>
         {
-            data.visited.clear();
-            data.visited.resize(c.num_points as usize, false);
+            // Every hill-climbing call resets `visited` itself.
             data.last_dir = Vec3s::zeros();
             large = true;
         }
@@ -213,7 +212,7 @@ mod tests {
             SupportOptions::NoSweptSphere,
         );
         assert_eq!(md.swept_sphere_radius, [0.25, 0.0]);
-        assert_eq!(md.data[1].visited.len(), 42);
+        assert_eq!(md.large_convex, [false, true]);
         let md = MinkowskiDiff::new_identity(
             ShapeRef::Convex(&cv),
             ShapeRef::Convex(&cv),

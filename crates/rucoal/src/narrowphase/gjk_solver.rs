@@ -12,7 +12,7 @@ use crate::narrowphase::narrowphase_defaults::{
     EPA_DEFAULT_MAX_ITERATIONS, EPA_DEFAULT_TOLERANCE, GJK_DEFAULT_MAX_ITERATIONS,
     GJK_DEFAULT_TOLERANCE,
 };
-use crate::narrowphase::support_functions::{ShapeRef, SupportOptions};
+use crate::narrowphase::support_functions::{ShapeRef, ShapeSupportData, SupportOptions};
 use crate::shape::TriangleP;
 
 /// Distance between two shapes, with witness points and normal in the world frame.
@@ -75,6 +75,8 @@ pub struct GjkSolver {
     /// [`GjkInitialGuess::BoundingVolumeGuess`] needs. Shapes do not store their
     /// AABB, so the owner of the AABBs sets them before each call.
     pub aabb_local_centers: Option<[Vec3s; 2]>,
+    /// Support search buffers, kept between calls so large convexes do not reallocate.
+    support_data: [ShapeSupportData; 2],
 }
 
 impl Default for GjkSolver {
@@ -96,6 +98,7 @@ impl Default for GjkSolver {
             epa_max_iterations: EPA_DEFAULT_MAX_ITERATIONS,
             epa_tolerance: EPA_DEFAULT_TOLERANCE,
             aabb_local_centers: None,
+            support_data: Default::default(),
         }
     }
 }
@@ -280,6 +283,28 @@ impl GjkSolver {
         } else {
             MinkowskiDiff::new(s1, s2, tf1, tf2, options)
         };
+        for (d, kept) in md.data.iter_mut().zip(&mut self.support_data) {
+            std::mem::swap(&mut d.visited, &mut kept.visited);
+        }
+        let result = self.run_on(
+            &mut md,
+            tf1,
+            compute_penetration,
+            relative_transformation_already_computed,
+        );
+        for (d, kept) in md.data.iter_mut().zip(&mut self.support_data) {
+            std::mem::swap(&mut d.visited, &mut kept.visited);
+        }
+        result
+    }
+
+    fn run_on(
+        &mut self,
+        md: &mut MinkowskiDiff<'_>,
+        tf1: &Transform3s,
+        compute_penetration: bool,
+        relative_transformation_already_computed: bool,
+    ) -> Result<ShapeDistance, Error> {
         self.gjk.reset(self.gjk_max_iterations, self.gjk_tolerance);
         self.gjk.set_distance_early_break(self.distance_upper_bound);
         self.gjk.gjk_variant = self.gjk_variant;
@@ -288,8 +313,8 @@ impl GjkSolver {
         self.epa.status = EpaStatus::DidNotRun;
 
         let (guess, support_hint) =
-            self.get_gjk_initial_guess(&md, relative_transformation_already_computed)?;
-        self.gjk.evaluate(&mut md, &guess, &support_hint);
+            self.get_gjk_initial_guess(md, relative_transformation_already_computed)?;
+        self.gjk.evaluate(md, &guess, &support_hint);
 
         Ok(match self.gjk.status {
             GjkStatus::DidNotRun => {
@@ -307,7 +332,7 @@ impl GjkSolver {
             | GjkStatus::CollisionWithPenetrationInformation => {
                 self.cached_guess = self.gjk.ray;
                 self.support_func_cached_guess = self.gjk.support_hint;
-                let (p1, p2, normal) = self.gjk.get_witness_points_and_normal(&md);
+                let (p1, p2, normal) = self.gjk.get_witness_points_and_normal(md);
                 to_world(tf1, self.gjk.distance, p1, p2, normal)
             }
             GjkStatus::Collision if !compute_penetration => {
@@ -317,7 +342,7 @@ impl GjkSolver {
             }
             GjkStatus::Collision => {
                 self.epa.reset(self.epa_max_iterations, self.epa_tolerance);
-                self.epa.evaluate(&mut self.gjk, &mut md, &-guess);
+                self.epa.evaluate(&mut self.gjk, md, &-guess);
                 match self.epa.status {
                     EpaStatus::DidNotRun | EpaStatus::FallBack => {
                         self.cached_guess = Vec3s::x();
@@ -330,7 +355,7 @@ impl GjkSolver {
                         self.cached_guess = -(self.epa.depth * self.epa.normal);
                         self.support_func_cached_guess = self.epa.support_hint;
                         let distance = 0.0_f64.min(-self.epa.depth);
-                        let (p1, p2, normal) = self.epa.get_witness_points_and_normal(&md);
+                        let (p1, p2, normal) = self.epa.get_witness_points_and_normal(md);
                         to_world(tf1, distance, p1, p2, normal)
                     }
                 }
@@ -405,6 +430,25 @@ mod tests {
         assert!((r.distance - 0.5).abs() < 1e-9);
         assert!((r.normal - Vec3s::z()).norm() < 1e-9);
         assert!(r.p1[2].abs() < 1e-9 && (r.p2[2] - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn support_buffers_are_reused() {
+        let c = crate::narrowphase::support_functions::tests::bipyramid(40);
+        let b = Box::new(1.0, 1.0, 1.0);
+        let tf2 = Transform3s::from_translation(Vec3s::new(0.2, 0.3, 2.0));
+        let id = Transform3s::identity();
+        let mut solver = GjkSolver::default();
+        let run = |solver: &mut GjkSolver| {
+            let r = solver
+                .shape_distance((&c).into(), &id, (&b).into(), &tf2, true)
+                .unwrap();
+            assert!((r.distance - 0.5).abs() < 1e-6);
+            solver.support_data[0].visited.as_ptr()
+        };
+        let first = run(&mut solver);
+        assert_eq!(solver.support_data[0].visited.len(), 42);
+        assert_eq!(run(&mut solver), first);
     }
 
     #[test]
