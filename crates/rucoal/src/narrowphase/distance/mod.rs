@@ -91,7 +91,10 @@ macro_rules! support_pair {
         use crate::math::{Transform3s, Vec3s};
         use crate::shape::{$shape, $unbounded};
 
-        #[doc = concat!("Signed distance between ", $doc, ", returned as `(distance, p1, p2, normal)` with `p1` on `s1`, `p2` on `s2` and the normal from `s1` to `s2`.")]
+        #[doc = concat!(
+            "Signed distance between ", $doc, ", returned as `(distance, p1, p2, normal)` ",
+            "with `p1` on `s1`, `p2` on `s2` and the normal from `s1` to `s2`."
+        )]
         #[must_use]
         pub fn $fwd(
             s1: &$unbounded,
@@ -102,7 +105,10 @@ macro_rules! support_pair {
             super::$distance(s1, tf1, s2.into(), tf2)
         }
 
-        #[doc = concat!("[`", stringify!($fwd), "`] with the shapes swapped.")]
+        #[doc = concat!(
+            "[`", stringify!($fwd), "`] with the shapes swapped: `p1` on `s1`, `p2` on `s2` ",
+            "and the normal from `s1` to `s2`."
+        )]
         #[must_use]
         pub fn $rev(
             s1: &$shape,
