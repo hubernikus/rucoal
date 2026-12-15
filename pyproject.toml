@@ -40,6 +40,11 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"python/rucoal/_rucoal.pyi" = [
+    "N801", # class names mirror coal's Python API (NODE_TYPE)
+    "N802", # method names mirror coal's Python API (getNodeType)
+    "N815", # attribute names mirror coal's Python API (halfSide)
+]
 "python/tests/**" = [
     "S101",   # pytest asserts
     "INP001", # pytest collects tests without a package
