@@ -1,7 +1,7 @@
 //! Bounding volumes against reference values from the C++ library.
 //!
-//! `bv_reference/generate.cpp` writes the inputs and outputs of each case as one
-//! row of `bv_reference/data.rs`, in the order listed above each table there.
+//! `data/gen_bv_reference.cpp` writes the inputs and outputs of each case as one
+//! row of `data/bv_reference.rs`, in the order listed above each table there.
 
 use rucoal::bv::aabb::{Aabb, ConvertBv};
 use rucoal::bv::kdop::Kdop;
@@ -18,7 +18,7 @@ use rucoal::math::{Matrix3s, Transform3s, Vec3s};
     reason = "generated round-trip values"
 )]
 #[rustfmt::skip]
-#[path = "bv_reference/data.rs"]
+#[path = "data/bv_reference.rs"]
 mod data;
 
 const TOL: f64 = 1e-12;
