@@ -11,11 +11,15 @@ result of the pair's distance function (signed distance, witness points, normal)
 Pairs of two different shapes are written in one order only; the generator checks
 that the reversed order is the swapped result, so the test runs both from one line.
 
+The pairs of a half-space or plane with a convex shape, which take the shape's support
+point, and the triangle pair, which runs GJK, go to a second file.
+
 Each output line holds whitespace-separated fields:
     pair case shape1 shape2 R1 t1 R2 t2 distance p1 p2 normal
 with rotations row-major. Shape parameters are the coal constructor arguments
-(sphere: radius; capsule, cylinder: radius lz; box: x y z; triangle: a b c;
-halfspace, plane: n d) followed by the swept-sphere radius.
+(sphere: radius; capsule, cone, cylinder: radius lz; box: x y z; ellipsoid: rx ry rz;
+triangle: a b c; halfspace, plane: n d; convex: the number of vertices, then the
+vertices, all of them on the hull) followed by the swept-sphere radius.
 """
 
 import sys
@@ -25,6 +29,7 @@ import coal  # ty: ignore[import-not-found] -- installed by cmeel
 import numpy as np
 
 OUT = Path(__file__).with_name("analytic_pairs.txt")
+OUT_2 = Path(__file__).with_name("analytic_pairs_2.txt")
 SECURITY_MARGIN_M = 1e3
 RANDOM_POSES = 6
 
@@ -43,6 +48,15 @@ def make(kind: str, params: list[float]) -> object:
         s = coal.Capsule(args[0], args[1])
     elif kind == "cylinder":
         s = coal.Cylinder(args[0], args[1])
+    elif kind == "cone":
+        s = coal.Cone(args[0], args[1])
+    elif kind == "ellipsoid":
+        s = coal.Ellipsoid(*args)
+    elif kind == "convex":
+        pts = coal.StdVec_Vec3s()
+        for p in np.reshape(args[1:], (-1, 3)):
+            pts.append(p)
+        s = coal.ConvexBase.convexHull(pts, False, None)
     elif kind == "box":
         s = coal.Box(*args)
     elif kind == "triangle":
@@ -82,15 +96,27 @@ def ssr() -> float:
     return float(rng.uniform(0, 0.1)) if rng.integers(2) else 0.0
 
 
+def convex(n: int, radii: list[float]) -> list[float]:
+    """Convex parameters: n points on an ellipsoid, all of them hull vertices."""
+    i = np.arange(n) + 0.5
+    phi = np.arccos(1 - 2 * i / n)
+    theta = np.pi * (1 + 5**0.5) * i
+    pts = np.stack([np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)], 1)
+    return [n, *(pts * np.asarray(radii)).ravel()]
+
+
 def random_params(kind: str) -> list[float]:
     """Random shape parameters of `kind`."""
     u = rng.uniform
     if kind == "sphere":
         p = [u(0.1, 0.6)]
-    elif kind in {"capsule", "cylinder"}:
+    elif kind in {"capsule", "cylinder", "cone"}:
         p = [u(0.1, 0.5), u(0.0, 1.0)]
-    elif kind == "box":
+    elif kind in {"box", "ellipsoid"}:
         p = list(u(0.1, 1.0, size=3))
+    elif kind == "convex":
+        # Above 32 vertices the support search climbs over neighbours.
+        p = convex(int(rng.choice([12, 40])), list(u(0.1, 0.6, size=3)))
     elif kind == "triangle":
         p = list(u(-0.6, 0.6, size=9))
     else:
@@ -201,6 +227,50 @@ FIXED = {
 }
 
 
+CONVEX = convex(12, [0.2, 0.3, 0.25])
+# Lowest point (local z) of each shape of the support pairs, for the touching cases.
+SUPPORT_SHAPES = {
+    "box": ([1, 2, 3], 1.5),
+    "capsule": ([0.3, 1], 0.8),
+    "cone": ([0.3, 1], 0.5),
+    "convex": (CONVEX, -min(CONVEX[3::3])),
+    "cylinder": ([0.3, 1], 0.5),
+    "ellipsoid": ([0.3, 0.4, 0.5], 0.5),
+    "sphere": ([0.5], 0.5),
+    "triangle": (TRI, 0.0),
+}
+
+
+def support_cases(unbounded: str, kind: str) -> dict:
+    """Named cases of a half-space or plane `n = z, d = 0` against a shape above it."""
+    args, low = SUPPORT_SHAPES[kind]
+    u = [*Z, 0]
+    cases = {
+        "separated": ([*u, 0], [*args, 0], pose([0, 0, 0]), pose([0.1, 0.2, low + 0.3])),
+        "touching": ([*u, 0], [*args, 0], pose([0, 0, 0]), pose([0.1, 0.2, low])),
+        "penetrating": ([*u, 0], [*args, 0], pose([0, 0, 0]), pose([0.1, 0.2, low - 0.2])),
+        "tilted": ([*u, 0.02], [*args, 0.05], pose([0.3, 0, 0.1], TILT), pose([0.1, 0.2, 0.4])),
+    }
+    if unbounded == "plane":
+        cases["below"] = ([*u, 0], [*args, 0.03], pose([0, 0, 0]), pose([0, 0, -low - 0.3]))
+        cases["straddling"] = ([*u, 0.01], [*args, 0], pose([0, 0, 0]), pose([0, 0, 0.05]))
+    return cases
+
+
+SUPPORT = {(u, k): support_cases(u, k) for u in ("halfspace", "plane") for k in SUPPORT_SHAPES}
+TRIANGLES = {
+    ("triangle", "triangle"): {
+        "separated": ([*TRI, 0], [*TRI, 0], pose([0, 0, 0]), pose([0.1, 0.1, 0.5], TILT)),
+        "touching": ([*TRI, 0], [*TRI, 0], pose([0, 0, 0]), pose([0.1, 0.1, 0.0])),
+        "penetrating": ([*TRI, 0], [*TRI, 0], pose([0, 0, 0]), pose([0.1, 0.1, -0.2], TILT)),
+        "vertex_above": (
+            [*TRI, 0], [0, 0, 0, 0, 0, 1, 1, 1, 0, 0], pose([0, 0, 0]), pose([0.4, 0.4, 0.1])
+        ),
+        "swept": ([*TRI, 0.1], [*TRI, 0.2], pose([0, 0, 0]), pose([0.1, 0.1, 0.5], TILT)),
+    },
+}
+
+
 def fmt(xs: list[float]) -> str:
     """Floats as shortest round-trip strings."""
     return " ".join(repr(float(x)) for x in xs)
@@ -226,10 +296,10 @@ def line(kinds: tuple[str, str], case: str, params: tuple, poses: tuple) -> str:
     return " ".join(fields)
 
 
-def main() -> None:
-    """Write all reference lines, one per case and pair order."""
+def write(out: Path, fixed: dict) -> None:
+    """Write the reference lines of `fixed` and random poses, one per case."""
     lines = []
-    for kinds, cases in FIXED.items():
+    for kinds, cases in fixed.items():
         for case, (p1, p2, a, b) in cases.items():
             lines.append(line(kinds, case, (p1, p2), (a, b)))
         for i in range(RANDOM_POSES):
@@ -241,8 +311,14 @@ def main() -> None:
                 params = (params[0], [sign * x for x in params[0][:3]] + params[1][3:])
                 poses = (poses[0], poses[0])
             lines.append(line(kinds, f"random{i}", params, poses))
-    OUT.write_text("\n".join(lines) + "\n")
-    sys.stdout.write(f"{len(lines)} cases -> {OUT}\n")
+    out.write_text("\n".join(lines) + "\n")
+    sys.stdout.write(f"{len(lines)} cases -> {out}\n")
+
+
+def main() -> None:
+    """Write both reference files; the second draws its random cases after the first."""
+    write(OUT, FIXED)
+    write(OUT_2, SUPPORT | TRIANGLES)
 
 
 if __name__ == "__main__":
