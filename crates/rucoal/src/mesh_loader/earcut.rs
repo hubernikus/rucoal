@@ -3,7 +3,7 @@
 //! Port of Mapbox's `earcut.hpp` as bundled with assimp, for a single ring without holes.
 //! The nodes of the circular lists live in one vector and link to each other by index.
 //!
-//! Copyright (c) 2015, Mapbox; ISC License, see `THIRD_PARTY_NOTICES`.
+//! Copyright (c) 2015, Mapbox; ISC License, see `THIRD_PARTY_NOTICES` at the repository root.
 
 /// A polygon vertex in the circular list and, with hashing, in the z-order list.
 #[derive(Clone, Copy)]

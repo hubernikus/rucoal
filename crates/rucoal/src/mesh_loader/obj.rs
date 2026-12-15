@@ -6,7 +6,7 @@
 //! post-processing. Parsing quirks are kept, e.g. a coordinate written as `.5` does not
 //! count as a number, so `v .5 0 0` defines no vertex.
 //!
-//! Copyright (c) 2006-2026, assimp team; BSD-3-Clause, see `THIRD_PARTY_NOTICES`.
+//! Copyright (c) 2006-2026, assimp team; BSD-3-Clause, see `THIRD_PARTY_NOTICES` at the repository root.
 
 use super::fast_atof::{at, fast_atof, starts_with_ignore_case};
 use super::post_process::{Mesh, Node, Vec3f};

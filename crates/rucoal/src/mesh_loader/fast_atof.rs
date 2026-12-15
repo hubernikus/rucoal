@@ -5,7 +5,7 @@
 //! quarter of all values end one unit in the last place away from the nearest `f32`.
 //! Meshes must read exactly as the reference loader reads them, so the rounding is kept.
 //!
-//! Copyright (c) 2006-2026, assimp team; BSD-3-Clause, see `THIRD_PARTY_NOTICES`.
+//! Copyright (c) 2006-2026, assimp team; BSD-3-Clause, see `THIRD_PARTY_NOTICES` at the repository root.
 
 /// Powers of ten for the fractional digits, indexed by their count.
 const FRACTION_SCALE: [f64; 16] = [

@@ -3,7 +3,7 @@
 //! Port of assimp's `STLLoader.cpp`: every facet gets its own three vertices; joining them
 //! is left to the post-processing. An ASCII file may hold several solids, each its own mesh.
 //!
-//! Copyright (c) 2006-2026, assimp team; BSD-3-Clause, see `THIRD_PARTY_NOTICES`.
+//! Copyright (c) 2006-2026, assimp team; BSD-3-Clause, see `THIRD_PARTY_NOTICES` at the repository root.
 
 use super::fast_atof::{at, fast_atoreal_move};
 use super::post_process::{Mesh, Node, Vec3f};

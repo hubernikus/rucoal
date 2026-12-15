@@ -4,7 +4,7 @@
 //! triangulation, degenerate face detection, removal of points and lines, joining of
 //! identical vertices, and reordering of triangles for vertex cache locality.
 //!
-//! Copyright (c) 2006-2026, assimp team; BSD-3-Clause, see `THIRD_PARTY_NOTICES`.
+//! Copyright (c) 2006-2026, assimp team; BSD-3-Clause, see `THIRD_PARTY_NOTICES` at the repository root.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
