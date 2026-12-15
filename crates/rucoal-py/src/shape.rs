@@ -67,6 +67,7 @@ fn shape_init<T: PyClass<BaseType = PyShapeBase>>(shape: T) -> PyClassInitialize
 
 /// Defines a Python shape class extending `ShapeBase`, with coal's `ShapeBase` methods,
 /// the mass properties every shape has, the copy constructor, the constructor overloads in `new` and `methods`.
+/// `PyConvexBase` and `PyConvex` repeat these methods by hand; add new ones there too.
 macro_rules! shape_class {
     ($py:ident = $rust:ident, $name:literal, new($args:ident) $new:block, { $($methods:tt)* }) => {
         #[pyclass(name = $name, module = "rucoal", extends = PyShapeBase, eq)]
@@ -354,6 +355,10 @@ const POINTS_DEPRECATED: &std::ffi::CStr =
 /// without triangles; not constructible.
 ///
 /// It holds a `Convex` whose polygons only `Convex` instances expose.
+/// `shape_class!` cannot define it (no constructor, a subclass), so it repeats that
+/// macro's methods by hand: `getSweptSphereRadius`, `setSweptSphereRadius`,
+/// `getNodeType`, `getObjectType`, `clone` and the four mass properties; `Convex` adds
+/// `clone`, the mass properties and pickling. Mirror new `shape_class!` methods here.
 #[pyclass(name = "ConvexBase", module = "rucoal", extends = PyShapeBase, subclass)]
 #[derive(Clone)]
 pub(crate) struct PyConvexBase(pub(crate) Convex<Triangle>);
