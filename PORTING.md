@@ -12,6 +12,8 @@ Sizes are non-blank C++ lines in coal.
   The end-to-end tests then run the same calls against `coal` and `rucoal` and compare.
 - One feature = Rust port + Rust tests + binding + stub + end-to-end parity test, in one pull request.
 - Parity tolerance: analytic code 1e-12 m; GJK/EPA within the request tolerance coal uses.
+  Witness points and normals of GJK/EPA results get the square root of that tolerance.
+  1e-12 m is about 50 times the largest change of coal's analytic results under ulp-level input noise.
 
 ## Dependency graph
 
