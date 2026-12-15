@@ -14,6 +14,7 @@ const MESH_LOADER_REF: &[MeshRef] = &[
     ("one_vertex_line.obj", b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nl 1\n", [1.0, 1.0, 1.0], Err("Could not load resource {dir}/one_vertex_line.obj\nOBJ: bad vertex index\nHint: the mesh directory may be wrong.")),
     ("one_vertex_line_only.obj", b"v 0 0 0\nv 1 0 0\nl 9\n", [1.0, 1.0, 1.0], Err("Could not load resource {dir}/one_vertex_line_only.obj\nOBJ: no vertices\nHint: the mesh directory may be wrong.")),
     ("short_normals.obj", b"v 0 0 0\nv 1 0 0\nvn 0 0 1\n", [1.0, 1.0, 1.0], Err("Could not load resource {dir}/short_normals.obj\nOBJ: vertex normal index out of range\nHint: the mesh directory may be wrong.")),
+    ("stale_line_buffer.obj", b"vn 0 0 1\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n#2345678901  9 4\nf 1 2 3/1/1\n", [1.0, 1.0, 1.0], Ok((&[[0x0, 0x0, 0x0], [0x3ff0000000000000, 0x0, 0x0], [0x0, 0x3ff0000000000000, 0x0], [0x3ff0000000000000, 0x3ff0000000000000, 0x0]], &[[0, 1, 2], [0, 2, 3]]))),
     ("points.obj", b"v 0 0 0\nv 1 0 0\np 1\np 2\n", [1.0, 1.0, 1.0], Err("Could not load resource {dir}/points.obj\nNo meshes remaining\nHint: the mesh directory may be wrong.")),
     ("comments.obj", b"# nothing here\n# but comments\n", [1.0, 1.0, 1.0], Err("No meshes found in file {dir}/comments.obj")),
     ("bad_number.stl", b"solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 x 0\n", [1.0, 1.0, 1.0], Err("Could not load resource {dir}/bad_number.stl\nCannot parse string \"x 0?\" as a real number: does not start with digit or decimal point followed by digit.\nHint: the mesh directory may be wrong.")),

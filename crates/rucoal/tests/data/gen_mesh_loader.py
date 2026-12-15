@@ -97,6 +97,11 @@ CASES: list[tuple[str, bytes | str, tuple[float, float, float]]] = [
     ("one_vertex_line.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nl 1\n", (1, 1, 1)),
     ("one_vertex_line_only.obj", "v 0 0 0\nv 1 0 0\nl 9\n", (1, 1, 1)),
     ("short_normals.obj", "v 0 0 0\nv 1 0 0\nvn 0 0 1\n", (1, 1, 1)),
+    (
+        "stale_line_buffer.obj",
+        "vn 0 0 1\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n#2345678901  9 4\nf 1 2 3/1/1\n",
+        (1, 1, 1),
+    ),
     ("points.obj", "v 0 0 0\nv 1 0 0\np 1\np 2\n", (1, 1, 1)),
     ("comments.obj", "# nothing here\n# but comments\n", (1, 1, 1)),
     ("bad_number.stl", "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 x 0\n", (1, 1, 1)),

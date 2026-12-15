@@ -14,6 +14,9 @@ use super::post_process::{Mesh, Node, Vec3f};
 /// Smallest file size the importer accepts, in bytes.
 const MIN_SIZE: usize = 16;
 
+/// Largest size of the buffer lines are parsed from, in bytes.
+const LINE_BUFFER_SIZE: usize = 1 << 24;
+
 /// Object name used for faces before any `o` or `g`.
 const DEFAULT_OBJECT_NAME: &str = "defaultobject";
 
@@ -317,8 +320,13 @@ impl Model {
                     slot = 2;
                 }
                 if slot > 2 {
-                    // An unsupported token ends the statement.
-                    break;
+                    // An unsupported token skips to the next line of the buffer, which holds
+                    // the tail of an earlier, longer line or zeros, and goes on parsing there.
+                    while pos + 1 < s.len() && !is_line_end(s[pos]) {
+                        pos += 1;
+                    }
+                    pos = (pos + 1).min(s.len());
+                    next_word(s, &mut pos);
                 }
                 if slot == 0 {
                     vertices.push(if value > 0 {
@@ -492,11 +500,16 @@ pub(super) fn read(data: &[u8]) -> Result<Vec<Node>, String> {
     }
     let mut model = Model::default();
     let mut in_cstype = false;
+    let mut buffer = Vec::new();
     for (n, line) in data_lines(data).iter().enumerate() {
+        // Every line is parsed from one reused buffer of the file size, so past the line end
+        // lie the zeros or the tail of an earlier, longer line.
+        buffer.resize(data.len().min(LINE_BUFFER_SIZE).max(line.len()), 0);
+        buffer[..line.len()].copy_from_slice(line);
         let line = if n == 0 && line.starts_with(&[0xef, 0xbb, 0xbf]) {
-            &line[3..]
+            &buffer[3..]
         } else {
-            line
+            &buffer[..]
         };
         // Free-form curve and surface blocks are skipped up to their `end`.
         if in_cstype {
@@ -628,6 +641,18 @@ mod tests {
         assert_eq!(
             err("v 0 0 0\nv 1 0 0\nvn 0 0 1\n"),
             "OBJ: vertex normal index out of range"
+        );
+    }
+
+    #[test]
+    fn an_unsupported_face_token_reads_on_in_an_earlier_line() {
+        // With normals but no texture coordinates, `3/1/1` has a third slot. The face goes
+        // on past its line end in the tail of the comment, `9 4`: it steps over `9` and
+        // reads `4`.
+        let text = "vn 0 0 1\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n#2345678901  9 4\nf 1 2 3/1/1\n";
+        assert_eq!(
+            face_sizes(&read_str(text).unwrap_or_default()),
+            [vec![vec![4]]]
         );
     }
 
