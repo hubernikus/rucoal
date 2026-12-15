@@ -457,6 +457,7 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::shape::Neighbors;
 
     const NO: SupportOptions = SupportOptions::NoSweptSphere;
     const WITH: SupportOptions = SupportOptions::WithSweptSphere;
@@ -515,16 +516,24 @@ pub(crate) mod tests {
     /// Bipyramid over a regular `n`-gon, with its vertex neighbours.
     pub(crate) fn bipyramid(n: u32) -> ConvexBase {
         let mut pts = Vec::new();
-        let mut nn = Vec::new();
+        let mut nn = Neighbors {
+            offsets: vec![0],
+            indices: Vec::new(),
+        };
+        let mut push = |list: &[u32]| {
+            nn.indices.extend_from_slice(list);
+            nn.offsets.push(u32::try_from(nn.indices.len()).unwrap());
+        };
         for i in 0..n {
             let a = f64::from(i) * std::f64::consts::TAU / f64::from(n);
             pts.push(Vec3s::new(a.cos(), a.sin(), 0.0));
-            nn.push(vec![(i + 1) % n, (i + n - 1) % n, n, n + 1]);
+            push(&[(i + 1) % n, (i + n - 1) % n, n, n + 1]);
         }
         pts.push(Vec3s::z());
         pts.push(-Vec3s::z());
-        nn.push((0..n).collect());
-        nn.push((0..n).collect());
+        let ring: Vec<u32> = (0..n).collect();
+        push(&ring);
+        push(&ring);
         ConvexBase {
             num_points: n + 2,
             points: Some(Arc::new(pts)),

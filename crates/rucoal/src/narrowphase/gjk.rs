@@ -11,10 +11,7 @@ use crate::math::{
 };
 use crate::narrowphase::intersect::{project_tetrahedra_origin, project_triangle_origin};
 use crate::narrowphase::minkowski_difference::MinkowskiDiff;
-use crate::narrowphase::support_functions::{
-    ShapeSupportData, SupportOptions, get_convex_support, is_zero, normalized,
-};
-use crate::shape::ConvexBase;
+use crate::narrowphase::support_functions::{is_zero, normalized};
 
 /// Vertex of a simplex: a support of the Minkowski difference and its two parts.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1461,45 +1458,6 @@ impl Epa {
     }
 }
 
-impl ConvexBase {
-    /// Fills the support warm starts: the supports along the 6 axis directions and the
-    /// 8 diagonals. Only convexes with at least 32 vertices get them.
-    ///
-    /// Each search may warm start from the entries found before it, so ties on flat
-    /// faces resolve to the same vertex indices as a hill climb over the finished table.
-    pub fn build_support_warm_start(&mut self) {
-        let num_points = self.points.as_ref().map_or(0, |p| p.len());
-        if num_points < Self::NUM_VERTICES_LARGE_CONVEX_THRESHOLD {
-            return;
-        }
-        let mut dirs = [Vec3s::zeros(); Self::NUM_SUPPORT_WARM_STARTS];
-        for i in 0..3 {
-            dirs[2 * i][i] = 1.0;
-            dirs[2 * i + 1][i] = -1.0;
-        }
-        let diagonals = [
-            Vec3s::new(1.0, 1.0, 1.0),
-            Vec3s::new(-1.0, 1.0, 1.0),
-            Vec3s::new(-1.0, -1.0, 1.0),
-            Vec3s::new(1.0, -1.0, 1.0),
-        ];
-        for (k, ei) in diagonals.iter().enumerate() {
-            dirs[6 + 2 * k] = *ei;
-            dirs[7 + 2 * k] = -ei;
-        }
-        let mut data = ShapeSupportData::default();
-        let mut hint = 0;
-        self.support_warm_starts.points.clear();
-        self.support_warm_starts.indices.clear();
-        for d in &dirs {
-            let s =
-                get_convex_support(self, d, &mut hint, &mut data, SupportOptions::NoSweptSphere);
-            self.support_warm_starts.points.push(s);
-            self.support_warm_starts.indices.push(hint);
-        }
-    }
-}
-
 /// Distance of two shapes by GJK alone, for tests.
 #[cfg(test)]
 pub(crate) fn gjk_distance(
@@ -1512,7 +1470,7 @@ pub(crate) fn gjk_distance(
         s1,
         &crate::math::Transform3s::identity(),
         tf1,
-        SupportOptions::NoSweptSphere,
+        crate::narrowphase::support_functions::SupportOptions::NoSweptSphere,
     );
     let mut gjk = Gjk::new(128, 1e-6);
     gjk.evaluate(&mut md, &Vec3s::x(), &SupportFuncGuess::zeros());
@@ -1523,7 +1481,7 @@ pub(crate) fn gjk_distance(
 mod tests {
     use super::*;
     use crate::math::Transform3s;
-    use crate::narrowphase::support_functions::ShapeRef;
+    use crate::narrowphase::support_functions::{ShapeRef, SupportOptions};
     use crate::shape::{Box, Ellipsoid, Sphere};
 
     #[test]

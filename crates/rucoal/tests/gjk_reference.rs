@@ -12,7 +12,7 @@ use rucoal::math::{
 };
 use rucoal::narrowphase::gjk_solver::GjkSolver;
 use rucoal::narrowphase::support_functions::ShapeRef;
-use rucoal::shape::{Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Sphere};
+use rucoal::shape::{Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Neighbors, Sphere};
 
 enum Spec {
     Box([f64; 3]),
@@ -72,7 +72,15 @@ fn convex(i: usize) -> Res<ConvexBase> {
     let mut c = ConvexBase {
         num_points: u32::try_from(pts.len())?,
         points: Some(Arc::new(pts.iter().map(|p| Vec3s::from(*p)).collect())),
-        neighbors: Some(Arc::new(nn.iter().map(|n| n.to_vec()).collect())),
+        neighbors: Some(Arc::new(Neighbors {
+            offsets: std::iter::once(Ok(0))
+                .chain(nn.iter().scan(0, |end, n| {
+                    *end += n.len();
+                    Some(u32::try_from(*end))
+                }))
+                .collect::<Result<_, _>>()?,
+            indices: nn.concat(),
+        })),
         ..ConvexBase::default()
     };
     c.build_support_warm_start();
