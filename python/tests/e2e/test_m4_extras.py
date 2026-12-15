@@ -174,15 +174,21 @@ OCTREE_POINTS = np.random.default_rng(9).uniform(-0.5, 0.5, (60, 3))
 
 def test_octree(impl: ModuleType) -> None:
     """Small octree: structure, and collision with a box inside and outside."""
-    rows = []
+    rows, depths = [], []
     for m in (REF, impl):
         tree = m.makeOctree(OCTREE_POINTS, 0.1)
         row: list[Obj] = [tree.size(), tree.getResolution(), tree.getTreeDepth()]
         row.append(len(tree.toBoxes()))
+        depth: list[float] = []
         for pos in [np.zeros(3), np.array([0.0, 0.0, 0.9]), np.array([0.4, 0.4, 0.55])]:
-            hit, res = collision(
-                m, tree, m.Transform3s(), m.Box(0.3, 0.3, 0.3), transform(m, np.eye(3), pos)
-            )
+            req = m.CollisionRequest(m.CollisionRequestFlag.CONTACT, 100)
+            box_tf = transform(m, np.eye(3), pos)
+            hit, res = collision(m, tree, m.Transform3s(), m.Box(0.3, 0.3, 0.3), box_tf, req)
             row += [hit, res.numContacts()]
+            # Contacts share leaf ids and axis-aligned faces tie on the normal, so only the
+            # multiset of depths is unique.
+            depth += sorted(c.penetration_depth for c in res.getContacts())
         rows.append(row)
+        depths.append(depth)
     assert rows[1] == rows[0]
+    close(depths[0], depths[1], gjk_tol(REF.CollisionRequest()), "depths")

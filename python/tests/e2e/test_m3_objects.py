@@ -75,6 +75,7 @@ def test_distance_api(impl: ModuleType, g: tuple[str, str], case: str, api: str)
     tol = pair_tol(*g, REF.DistanceRequest())
     ptol = point_tol(tol)
     close(d_ref, d_got, tol, "distance")
+    close(ref.normal, got.normal, ptol, "normal")
     close(ref.getNearestPoint1(), got.getNearestPoint1(), ptol, "p1")
     close(ref.getNearestPoint2(), got.getNearestPoint2(), ptol, "p2")
 

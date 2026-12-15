@@ -190,5 +190,10 @@ def test_mesh_shape(impl: ModuleType, bv: str, mesh: str, shape: str) -> None:
         what = f"{mesh}-{shape} pose {i}"
         assert hit_got == hit_ref, what
         compare_contacts(c_ref, c_got, what)
-        if dist_ref is not None and dist_got is not None:
-            close(dist_ref[0], dist_got[0], tol, f"{what} distance")
+        if dist_ref is None or dist_got is None:
+            continue
+        (d_ref, ref), (d_got, got) = dist_ref, dist_got
+        close(d_ref, d_got, tol, f"{what} distance")
+        if d_ref > tol:
+            close(ref.getNearestPoint1(), got.getNearestPoint1(), point_tol(tol), f"{what} p1")
+            close(ref.getNearestPoint2(), got.getNearestPoint2(), point_tol(tol), f"{what} p2")
