@@ -9,6 +9,13 @@ repository.workspace = true
 
 [dependencies]
 nalgebra.workspace = true
+serde = { workspace = true, features = ["derive"], optional = true }
+
+[dev-dependencies]
+rmp-serde.workspace = true
+
+[features]
+serde = ["dep:serde", "nalgebra/serde-serialize"]
 
 [lints]
 workspace = true

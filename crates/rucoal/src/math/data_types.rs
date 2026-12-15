@@ -30,6 +30,7 @@ pub const DUMMY_PRECISION: f64 = 1e-12;
 
 /// Initial guess of GJK.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum GjkInitialGuess {
     /// Start from the difference of the shape centres.
     #[default]
@@ -42,6 +43,7 @@ pub enum GjkInitialGuess {
 
 /// GJK variant.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum GjkVariant {
     /// Plain GJK.
     #[default]
@@ -54,6 +56,7 @@ pub enum GjkVariant {
 
 /// GJK convergence criterion.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum GjkConvergenceCriterion {
     /// Van den Bergen's criterion.
     #[default]
@@ -66,6 +69,7 @@ pub enum GjkConvergenceCriterion {
 
 /// Whether the GJK convergence criterion is relative or absolute.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum GjkConvergenceCriterionType {
     /// Relative to the current distance.
     #[default]
@@ -76,6 +80,7 @@ pub enum GjkConvergenceCriterionType {
 
 /// Vertex indices of a mesh triangle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Triangle {
     vids: [usize; 3],
 }
@@ -129,6 +134,7 @@ impl IndexMut<usize> for Triangle {
 
 /// Vertex indices of a quadrilateral.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Quadrilateral {
     vids: [usize; 4],
 }

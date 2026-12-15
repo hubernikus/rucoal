@@ -10,6 +10,7 @@ use super::{DUMMY_PRECISION, Matrix3s, Vec3s};
 ///
 /// The rotation is kept as a matrix so products round the same way as the reference.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Transform3s {
     r: Matrix3s,
     t: Vec3s,
