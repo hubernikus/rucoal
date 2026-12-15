@@ -2,6 +2,7 @@
 
 use std::ops::{Add, AddAssign};
 
+use crate::broadphase::BoundingVolume;
 use crate::collision::CollisionRequest;
 use crate::math::{Matrix3s, Transform3s, Vec3s};
 use crate::shape::{Halfspace, Plane};
@@ -331,6 +332,20 @@ impl Add for Aabb {
     }
 }
 
+impl BoundingVolume for Aabb {
+    fn min(&self) -> &Vec3s {
+        &self.min
+    }
+
+    fn max(&self) -> &Vec3s {
+        &self.max
+    }
+
+    fn merge(&self, other: &Self) -> Self {
+        *self + *other
+    }
+}
+
 /// `aabb` moved by `t`.
 #[must_use]
 pub fn translate(aabb: &Aabb, t: &Vec3s) -> Aabb {
@@ -538,6 +553,17 @@ mod tests {
         let mut b = Aabb::from_points(&v(1.0, 1.0, 1.0), &v(2.0, 2.0, 2.0));
         b.expand_ratio(&core, 2.0);
         assert_eq!((b.min, b.max), (v(2.0, 2.0, 2.0), v(3.0, 3.0, 3.0)));
+    }
+
+    #[test]
+    fn bounding_volume_for_the_broad_phase() {
+        let (a, b) = sample();
+        let m = BoundingVolume::merge(&a, &b);
+        assert_eq!(m, a + b);
+        assert_eq!((BoundingVolume::min(&m), BoundingVolume::max(&m)), (&m.min, &m.max));
+        assert_eq!(BoundingVolume::merge(&Aabb::default(), &a), a);
+        assert!(BoundingVolume::contain(&m, &a));
+        assert_eq!(BoundingVolume::distance(&a, &b), a.distance(&b, None));
     }
 
     #[test]
