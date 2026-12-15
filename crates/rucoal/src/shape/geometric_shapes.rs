@@ -13,6 +13,7 @@ use crate::math::Vec3s;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ShapeBase {
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "swept_sphere_radius"))]
     swept_sphere_radius: f64,
 }
 
@@ -36,6 +37,16 @@ impl ShapeBase {
         self.swept_sphere_radius = radius;
         Ok(())
     }
+}
+
+/// Loads the swept-sphere radius through its setter, which rejects a negative radius
+/// (`serialization/geometric_shapes.h`).
+#[cfg(feature = "serde")]
+fn swept_sphere_radius<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let mut base = ShapeBase::default();
+    base.set_swept_sphere_radius(serde::Deserialize::deserialize(d)?)
+        .map_err(serde::de::Error::custom)?;
+    Ok(base.swept_sphere_radius)
 }
 
 /// Behaviour shared by all shapes.

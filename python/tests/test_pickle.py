@@ -76,3 +76,16 @@ def test_state_of_same_layout_rejected() -> None:
     with pytest.raises(ValueError, match="Halfspace"):
         rucoal.Halfspace([1.0, 0.0, 0.0], 1.0).__setstate__(rucoal.Plane().__reduce__()[2])
     assert capsule == rucoal.Capsule(0.25, 0.7)
+
+
+def test_negative_swept_radius_rejected() -> None:
+    """A state with a negative swept-sphere radius fails like setSweptSphereRadius."""
+    s = rucoal.Sphere(0.4)
+    s.setSweptSphereRadius(0.01)
+    state = s.__reduce__()[2]
+    # MessagePack float64 0.01 -> -0.01: flip the sign bit after the 0xcb marker.
+    i = state.index(b"\xcb\x3f\x84\x7a\xe1\x47\xae\x14\x7b")
+    bad = state[: i + 1] + bytes([state[i + 1] | 0x80]) + state[i + 2 :]
+    with pytest.raises(ValueError, match="positive"):
+        s.__setstate__(bad)
+    assert s.getSweptSphereRadius() == pytest.approx(0.01, abs=0)

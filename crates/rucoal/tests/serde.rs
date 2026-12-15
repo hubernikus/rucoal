@@ -76,6 +76,15 @@ fn shapes() -> TestResult {
 }
 
 #[test]
+fn negative_swept_sphere_radius_rejected() -> TestResult {
+    let state = rmp_serde::to_vec(&(-0.1_f64,))?;
+    assert!(rmp_serde::from_slice::<ShapeBase>(&state).is_err());
+    let state = rmp_serde::to_vec(&((-0.1_f64,), 0.4_f64))?;
+    assert!(rmp_serde::from_slice::<Sphere>(&state).is_err());
+    Ok(())
+}
+
+#[test]
 fn query_types() -> TestResult {
     let mut query = QueryRequest {
         gjk_variant: GjkVariant::PolyakAcceleration,
