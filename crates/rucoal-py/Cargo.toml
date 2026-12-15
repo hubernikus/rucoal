@@ -1,0 +1,21 @@
+[package]
+name = "rucoal-py"
+description = "Python bindings of rucoal"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "_rucoal"
+crate-type = ["cdylib"]
+
+[dependencies]
+nalgebra.workspace = true
+pyo3.workspace = true
+rucoal = { path = "../rucoal" }
+
+[lints]
+workspace = true

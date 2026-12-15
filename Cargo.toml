@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/rucoal", "crates/rucoal-py"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+repository = "https://github.com/hubernikus/rucoal"
+
+[workspace.dependencies]
+nalgebra = "0.35.0"
+pyo3 = { version = "0.30.1", features = ["abi3-py312"] }
+
+[workspace.lints.rust]
+missing_docs = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unreachable_pub = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+# Every unsafe block needs a SAFETY comment; see AGENTS.md.
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+float_cmp_const = "deny"
+lossy_float_literal = "deny"
+
+[profile.release]
+lto = "thin"
