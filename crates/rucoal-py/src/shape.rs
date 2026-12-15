@@ -1,16 +1,21 @@
 //! Bindings of `rucoal::shape`.
 
+use std::sync::Arc;
+
 use pyo3::PyClass;
+use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 use rucoal::collision::{NodeType, ObjectType};
+use rucoal::math::{Matrix3s, Triangle, Vec3s};
+use rucoal::shape::convex::{Convex, moment_of_inertia_related_to_com};
 use rucoal::shape::geometric_shapes_utility::MassProperties;
 use rucoal::shape::{
-    Box, Capsule, Cone, Cylinder, Ellipsoid, Halfspace, Plane, Shape, Sphere, TriangleP,
+    Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Halfspace, Plane, Shape, Sphere, TriangleP,
 };
 
-use crate::math::{list3, rows3, vec3};
-use crate::{Reduced, copy_arg, from_state, no_overload, reduce, value_error};
+use crate::math::{PyTriangle, list3, rows3, vec3};
+use crate::{Reduced, copy_arg, deprecated, from_state, no_overload, reduce, value_error};
 
 py_enum!(PyObjectType = ObjectType, "OBJECT_TYPE" {
     Unknown = "OT_UNKNOWN",
@@ -327,6 +332,281 @@ macro_rules! normal_offset_class {
 normal_offset_class!(PyHalfspace = Halfspace, "Halfspace");
 normal_offset_class!(PyPlane = Plane, "Plane");
 
+/// 3x3 matrix as nested rows.
+fn rows(m: &Matrix3s) -> [[f64; 3]; 3] {
+    std::array::from_fn(|i| std::array::from_fn(|j| m[(i, j)]))
+}
+
+/// Element `i` of `items`, or Python's `IndexError` as coal raises it.
+fn item<T: Copy>(items: Option<&Arc<Vec<T>>>, count: u32, i: usize) -> PyResult<T> {
+    match items {
+        Some(items) if i < count as usize => Ok(items[i]),
+        _ => Err(PyIndexError::new_err("index is out of range")),
+    }
+}
+
+/// The first `count` elements of `items`, empty without items.
+fn all<T: Copy>(items: Option<&Arc<Vec<T>>>, count: u32) -> Vec<T> {
+    items.map_or_else(Vec::new, |v| {
+        v.iter().take(count as usize).copied().collect()
+    })
+}
+
+const POINTS_DEPRECATED: &std::ffi::CStr =
+    c"This class member has been marked as deprecated and will be removed in a future release.";
+
+/// Python `ConvexBase`: a convex polytope without faces, as `convexHull` returns it
+/// without triangles; not constructible.
+///
+/// It holds a `Convex` whose polygons only `Convex` instances expose.
+#[pyclass(name = "ConvexBase", module = "rucoal", extends = PyShapeBase, subclass)]
+#[derive(Clone)]
+pub(crate) struct PyConvexBase(pub(crate) Convex<Triangle>);
+
+impl PyConvexBase {
+    fn convex(&self) -> &ConvexBase {
+        &self.0.base
+    }
+}
+
+#[pymethods]
+impl PyConvexBase {
+    #[getter]
+    fn center(&self) -> [f64; 3] {
+        list3(&self.convex().center)
+    }
+
+    #[getter]
+    fn num_points(&self) -> u32 {
+        self.convex().num_points
+    }
+
+    #[getter]
+    fn num_normals_and_offsets(&self) -> u32 {
+        self.convex().num_normals_and_offsets
+    }
+
+    fn point(&self, index: usize) -> PyResult<[f64; 3]> {
+        let c = self.convex();
+        Ok(list3(&item(c.points.as_ref(), c.num_points, index)?))
+    }
+
+    /// All points, or with `index` the deprecated single-point form.
+    #[pyo3(signature = (index = None))]
+    fn points(&self, py: Python<'_>, index: Option<usize>) -> PyResult<Vec<[f64; 3]>> {
+        if let Some(i) = index {
+            deprecated(py, POINTS_DEPRECATED)?;
+            return Ok(vec![self.point(i)?]);
+        }
+        let c = self.convex();
+        Ok(all(c.points.as_ref(), c.num_points)
+            .iter()
+            .map(list3)
+            .collect())
+    }
+
+    fn normal(&self, index: usize) -> PyResult<[f64; 3]> {
+        let c = self.convex();
+        Ok(list3(&item(
+            c.normals.as_ref(),
+            c.num_normals_and_offsets,
+            index,
+        )?))
+    }
+
+    fn normals(&self) -> Vec<[f64; 3]> {
+        let c = self.convex();
+        all(c.normals.as_ref(), c.num_normals_and_offsets)
+            .iter()
+            .map(list3)
+            .collect()
+    }
+
+    fn offset(&self, index: usize) -> PyResult<f64> {
+        let c = self.convex();
+        item(c.offsets.as_ref(), c.num_normals_and_offsets, index)
+    }
+
+    fn offsets(&self) -> Vec<f64> {
+        let c = self.convex();
+        all(c.offsets.as_ref(), c.num_normals_and_offsets)
+    }
+
+    fn neighbors(&self, index: usize) -> PyResult<Vec<u32>> {
+        let c = self.convex();
+        match &c.neighbors {
+            Some(n) if index < c.num_points as usize => Ok(n[index].clone()),
+            _ => Err(PyIndexError::new_err("index is out of range")),
+        }
+    }
+
+    /// Hull of `points`: a `Convex` with `keepTri`, else a `ConvexBase`.
+    #[staticmethod]
+    #[pyo3(name = "convexHull", signature = (points, keepTri, qhullCommand = None))]
+    #[expect(non_snake_case, reason = "coal's argument names")]
+    fn convex_hull(
+        py: Python<'_>,
+        points: Vec<[f64; 3]>,
+        keepTri: bool,
+        qhullCommand: Option<&str>,
+    ) -> PyResult<Py<PyAny>> {
+        let points: Vec<Vec3s> = points.into_iter().map(vec3).collect();
+        let hull = ConvexBase::convex_hull(&points, keepTri, qhullCommand).map_err(value_error)?;
+        let init = shape_init(Self(hull));
+        Ok(if keepTri {
+            Bound::new(py, init.add_subclass(PyConvex))?
+                .into_any()
+                .unbind()
+        } else {
+            Bound::new(py, init)?.into_any().unbind()
+        })
+    }
+
+    #[pyo3(name = "clone")]
+    fn py_clone<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, Self>> {
+        Bound::new(py, shape_init(self.clone()))
+    }
+
+    #[pyo3(name = "getSweptSphereRadius")]
+    fn get_swept_sphere_radius(&self) -> f64 {
+        self.0.base().swept_sphere_radius()
+    }
+
+    #[pyo3(name = "setSweptSphereRadius")]
+    fn set_swept_sphere_radius(&mut self, radius: f64) -> PyResult<()> {
+        self.0
+            .base
+            .base
+            .set_swept_sphere_radius(radius)
+            .map_err(value_error)
+    }
+
+    #[pyo3(name = "getNodeType")]
+    fn get_node_type(&self) -> PyNodeType {
+        self.0.node_type().into()
+    }
+
+    #[pyo3(name = "getObjectType")]
+    fn get_object_type(&self) -> PyObjectType {
+        self.0.object_type().into()
+    }
+
+    /// Without faces the volume is 0, as for any geometry.
+    #[pyo3(name = "computeVolume")]
+    #[expect(
+        clippy::unused_self,
+        reason = "a Python method; without faces it has no data"
+    )]
+    fn compute_volume(&self) -> f64 {
+        0.0
+    }
+
+    #[pyo3(name = "computeCOM")]
+    #[expect(
+        clippy::unused_self,
+        reason = "a Python method; without faces it has no data"
+    )]
+    fn compute_com(&self) -> [f64; 3] {
+        [0.0; 3]
+    }
+
+    /// Without faces the inertia is undefined (NaN), as for any geometry.
+    #[pyo3(name = "computeMomentofInertia")]
+    #[expect(
+        clippy::unused_self,
+        reason = "a Python method; without faces it has no data"
+    )]
+    fn compute_moment_of_inertia(&self) -> [[f64; 3]; 3] {
+        [[f64::NAN; 3]; 3]
+    }
+
+    #[pyo3(name = "computeMomentofInertiaRelatedToCOM")]
+    #[expect(
+        clippy::unused_self,
+        reason = "a Python method; without faces it has no data"
+    )]
+    fn compute_moment_of_inertia_related_to_com(&self) -> [[f64; 3]; 3] {
+        let c = Matrix3s::repeat(f64::NAN);
+        rows(&moment_of_inertia_related_to_com(&c, &Vec3s::zeros(), 0.0))
+    }
+}
+
+/// Python `Convex`: a convex polytope with triangular faces.
+#[pyclass(name = "Convex", module = "rucoal", extends = PyConvexBase)]
+pub(crate) struct PyConvex;
+
+#[pymethods]
+impl PyConvex {
+    /// `()`, `(other)` or `(points, triangles)`.
+    #[new]
+    #[pyo3(signature = (*args))]
+    fn new(args: &Bound<'_, PyTuple>) -> PyResult<PyClassInitializer<Self>> {
+        let convex = match args.len() {
+            0 => Convex::default(),
+            1 => match args.get_item(0)?.cast::<Self>() {
+                Ok(other) => other.as_super().borrow().0.clone(),
+                Err(_) => return Err(no_overload("Convex", args)),
+            },
+            2 => {
+                let points: Vec<[f64; 3]> = args.get_item(0)?.extract()?;
+                let mut triangles = Vec::new();
+                for tri in args.get_item(1)?.try_iter()? {
+                    triangles.push(tri?.cast::<PyTriangle>()?.borrow().0);
+                }
+                Convex::new(
+                    Arc::new(points.into_iter().map(vec3).collect()),
+                    Arc::new(triangles),
+                )
+                .map_err(value_error)?
+            }
+            _ => return Err(no_overload("Convex", args)),
+        };
+        Ok(shape_init(PyConvexBase(convex)).add_subclass(Self))
+    }
+
+    #[getter]
+    fn num_polygons(slf: &Bound<'_, Self>) -> u32 {
+        slf.as_super().borrow().0.num_polygons
+    }
+
+    fn polygons(slf: &Bound<'_, Self>, index: usize) -> PyResult<PyTriangle> {
+        let base = slf.as_super().borrow();
+        let c = &base.0;
+        item(c.polygons.as_ref(), c.num_polygons, index).map(PyTriangle)
+    }
+
+    #[pyo3(name = "clone")]
+    fn py_clone<'py>(slf: &Bound<'_, Self>, py: Python<'py>) -> PyResult<Bound<'py, Self>> {
+        let convex = PyConvexBase(slf.as_super().borrow().0.clone());
+        Bound::new(py, shape_init(convex).add_subclass(Self))
+    }
+
+    #[pyo3(name = "computeVolume")]
+    fn compute_volume(slf: &Bound<'_, Self>) -> f64 {
+        slf.as_super().borrow().0.compute_volume()
+    }
+
+    #[pyo3(name = "computeCOM")]
+    fn compute_com(slf: &Bound<'_, Self>) -> [f64; 3] {
+        list3(&slf.as_super().borrow().0.compute_com())
+    }
+
+    #[pyo3(name = "computeMomentofInertia")]
+    fn compute_moment_of_inertia(slf: &Bound<'_, Self>) -> [[f64; 3]; 3] {
+        rows(&slf.as_super().borrow().0.compute_moment_of_inertia())
+    }
+
+    #[pyo3(name = "computeMomentofInertiaRelatedToCOM")]
+    fn compute_moment_of_inertia_related_to_com(slf: &Bound<'_, Self>) -> [[f64; 3]; 3] {
+        rows(
+            &slf.as_super()
+                .borrow()
+                .0
+                .compute_moment_of_inertia_related_to_com(),
+        )
+    }
+}
+
 /// Adds the shape classes to the module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyObjectType>()?;
@@ -342,5 +622,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyCylinder>()?;
     m.add_class::<PyHalfspace>()?;
     m.add_class::<PyPlane>()?;
+    m.add_class::<PyConvexBase>()?;
+    m.add_class::<PyConvex>()?;
     Ok(())
 }
