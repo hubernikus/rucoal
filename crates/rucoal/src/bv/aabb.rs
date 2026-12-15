@@ -182,7 +182,7 @@ impl Aabb {
         let halfside = (self.max - self.min) / 2.0;
         let center = (self.max + self.min) / 2.0;
         let support = select_positive(&(-hs.n), &halfside) + center;
-        hs.n.dot(&support) - (hs.d + hs.base.swept_sphere_radius()) < 0.0
+        hs.signed_distance(&support) < 0.0
     }
 
     /// True if the boxes overlap along axis `axis_id` (0, 1 or 2).
