@@ -234,57 +234,58 @@ def solver_request(m: ModuleType, cls: str, settings: Settings) -> Obj:
     return req
 
 
-def compare_with_settings(
-    impl: ModuleType, variant: str, criterion: tuple[str, str], guess: str, tol: float
-) -> None:
-    """Distance and collision of the GJK pairs under one solver setting."""
-    settings = (variant, criterion, guess, tol)
-    for g in GJK_PAIRS:
-        sc = scene(*g)
-        for case in ["separated", "shallow", "deep"]:
-            s = sc.offsets()[case]
-            rows = []
-            for m in (REF, impl):
-                g1, g2 = (SHAPES[n](m) for n in g)
-                # BoundingVolumeGuess reads the local AABBs.
-                g1.computeLocalAABB()
-                g2.computeLocalAABB()
-                tf1, tf2 = sc.tfs(m, s)
-                dreq = solver_request(m, "DistanceRequest", settings)
-                creq = solver_request(m, "CollisionRequest", settings)
-                d, dres = signed_distance(m, g1, tf1, g2, tf2, dreq)
-                hit, cres = collision(m, g1, tf1, g2, tf2, creq)
-                rows.append((d, dres.getNearestPoint1(), dres.getNearestPoint2(), hit, cres))
-            (d_ref, p1_ref, p2_ref, hit_ref, c_ref), (d_got, p1_got, p2_got, hit_got, c_got) = rows
-            what = f"{g[0]}-{g[1]} {case} {variant} {criterion} {guess} tol {tol}"
-            close(d_ref, d_got, tol, f"{what} distance")
-            close(p1_ref, p1_got, point_tol(tol), f"{what} p1")
-            close(p2_ref, p2_got, point_tol(tol), f"{what} p2")
-            assert hit_got == hit_ref, what
-            if hit_ref:
-                depth_ref = c_ref.getContact(0).penetration_depth
-                close(depth_ref, c_got.getContact(0).penetration_depth, tol, f"{what} depth")
+def compare_with_settings(impl: ModuleType, g: tuple[str, str], settings: Settings) -> None:
+    """Distance and collision of a GJK pair under one solver setting."""
+    tol = settings[3]
+    sc = scene(*g)
+    for case in ["separated", "shallow", "deep"]:
+        s = sc.offsets()[case]
+        rows = []
+        for m in (REF, impl):
+            g1, g2 = (SHAPES[n](m) for n in g)
+            # BoundingVolumeGuess reads the local AABBs.
+            g1.computeLocalAABB()
+            g2.computeLocalAABB()
+            tf1, tf2 = sc.tfs(m, s)
+            dreq = solver_request(m, "DistanceRequest", settings)
+            creq = solver_request(m, "CollisionRequest", settings)
+            d, dres = signed_distance(m, g1, tf1, g2, tf2, dreq)
+            hit, cres = collision(m, g1, tf1, g2, tf2, creq)
+            rows.append((d, dres.getNearestPoint1(), dres.getNearestPoint2(), hit, cres))
+        (d_ref, p1_ref, p2_ref, hit_ref, c_ref), (d_got, p1_got, p2_got, hit_got, c_got) = rows
+        what = f"{g[0]}-{g[1]} {case} {settings}"
+        close(d_ref, d_got, tol, f"{what} distance")
+        close(p1_ref, p1_got, point_tol(tol), f"{what} p1")
+        close(p2_ref, p2_got, point_tol(tol), f"{what} p2")
+        assert hit_got == hit_ref, what
+        if hit_ref:
+            depth_ref = c_ref.getContact(0).penetration_depth
+            close(depth_ref, c_got.getContact(0).penetration_depth, tol, f"{what} depth")
 
 
+# Each pair is its own test, so an unported shape cannot hide a wrong result of another.
+@pytest.mark.parametrize("g", GJK_PAIRS, ids="-".join)
 @pytest.mark.parametrize("variant", VARIANTS)
 @pytest.mark.parametrize("criterion", CRITERIA, ids="-".join)
 def test_gjk_variant_and_criterion(
-    impl: ModuleType, variant: str, criterion: tuple[str, str]
+    impl: ModuleType, g: tuple[str, str], variant: str, criterion: tuple[str, str]
 ) -> None:
     """Every GJK variant with every convergence criterion."""
-    compare_with_settings(impl, variant, criterion, "DefaultGuess", 1e-6)
+    compare_with_settings(impl, g, (variant, criterion, "DefaultGuess", 1e-6))
 
 
+@pytest.mark.parametrize("g", GJK_PAIRS, ids="-".join)
 @pytest.mark.parametrize("guess", GUESSES)
-def test_gjk_initial_guess(impl: ModuleType, guess: str) -> None:
+def test_gjk_initial_guess(impl: ModuleType, g: tuple[str, str], guess: str) -> None:
     """Every initial guess strategy reaches coal's result."""
-    compare_with_settings(impl, "DefaultGJK", ("Default", "Relative"), guess, 1e-6)
+    compare_with_settings(impl, g, ("DefaultGJK", ("Default", "Relative"), guess, 1e-6))
 
 
+@pytest.mark.parametrize("g", GJK_PAIRS, ids="-".join)
 @pytest.mark.parametrize("tol", [1e-4, 1e-9])
-def test_gjk_tolerance(impl: ModuleType, tol: float) -> None:
+def test_gjk_tolerance(impl: ModuleType, g: tuple[str, str], tol: float) -> None:
     """Loose and tight GJK/EPA tolerances."""
-    compare_with_settings(impl, "DefaultGJK", ("Default", "Relative"), "DefaultGuess", tol)
+    compare_with_settings(impl, g, ("DefaultGJK", ("Default", "Relative"), "DefaultGuess", tol))
 
 
 MARGIN_PAIRS = [("Sphere", "Box"), ("Ellipsoid", "Cylinder"), ("Capsule", "Halfspace")]

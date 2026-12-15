@@ -93,24 +93,24 @@ def test_contact_patch_request_defaults(impl: ModuleType) -> None:
     close(rows[0], rows[1], 0.0, "request")
 
 
-def test_contact_patch_random_poses(impl: ModuleType) -> None:
+@pytest.mark.parametrize("g", [("Box", "Box"), ("Convex", "Cylinder"), ("Box", "Halfspace")])
+def test_contact_patch_random_poses(impl: ModuleType, g: tuple[str, str]) -> None:
     """Shallow random contacts give single-point patches at coal's contact."""
-    for g in [("Box", "Box"), ("Convex", "Cylinder"), ("Box", "Halfspace")]:
-        sc = scene(*g)
-        s = sc.offsets()["shallow"]
-        rows = []
-        for m in (REF, impl):
-            g1, g2 = (SHAPES[n](m) for n in g)
-            t1, t2 = sc.tfs(m, s)
-            _, cres = collision(m, g1, t1, g2, t2)
-            preq = m.ContactPatchRequest()
-            pres = m.ContactPatchResult(preq)
-            m.computeContactPatch(g1, t1, g2, t2, cres, preq, pres)
-            p = pres.getContactPatch(0)
-            rows.append((p.size(), [np.asarray(p.getPoint(k)) for k in range(p.size())]))
-        tol = point_tol(pair_tol(*g, REF.CollisionRequest()))
-        assert rows[1][0] == rows[0][0], g
-        same_point_sets(rows[0][1], rows[1][1], tol, f"{g}")
+    sc = scene(*g)
+    s = sc.offsets()["shallow"]
+    rows = []
+    for m in (REF, impl):
+        g1, g2 = (SHAPES[n](m) for n in g)
+        t1, t2 = sc.tfs(m, s)
+        _, cres = collision(m, g1, t1, g2, t2)
+        preq = m.ContactPatchRequest()
+        pres = m.ContactPatchResult(preq)
+        m.computeContactPatch(g1, t1, g2, t2, cres, preq, pres)
+        p = pres.getContactPatch(0)
+        rows.append((p.size(), [np.asarray(p.getPoint(k)) for k in range(p.size())]))
+    tol = point_tol(pair_tol(*g, REF.CollisionRequest()))
+    assert rows[1][0] == rows[0][0], g
+    same_point_sets(rows[0][1], rows[1][1], tol, f"{g}")
 
 
 HEIGHTS = np.random.default_rng(5).uniform(0.0, 0.2, (5, 6))
