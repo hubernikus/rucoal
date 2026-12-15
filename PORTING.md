@@ -6,7 +6,7 @@ Sizes are non-blank C++ lines in the reference.
 ## Principles
 - Port faithfully, file by file; keep the reference's algorithms, tolerances and branch order.
 - Ported code does not name the reference or its source files in comments or doc comments; the parity tests verify it against the reference.
-- The copyright lines in `LICENSE` are mandatory.
+- The upstream copyright lines in `THIRD_PARTY_NOTICES` are mandatory.
 - Scalar is `f64` only.
 - `Transform3s` stays a rotation matrix plus translation, so results match bit for bit where possible.
 - Python bindings mirror the reference's Python API names (`Sphere`, `Transform3s`, `DistanceRequest`, `distance`, ...).
