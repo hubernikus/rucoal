@@ -386,18 +386,19 @@ impl PyConvexBase {
         Ok(list3(&item(c.points.as_ref(), c.num_points, index)?))
     }
 
-    /// All points, or with `index` the deprecated single-point form.
+    /// All points, or with `index` the deprecated form returning that one point.
     #[pyo3(signature = (index = None))]
-    fn points(&self, py: Python<'_>, index: Option<usize>) -> PyResult<Vec<[f64; 3]>> {
+    fn points<'py>(&self, py: Python<'py>, index: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
         if let Some(i) = index {
             deprecated(py, POINTS_DEPRECATED)?;
-            return Ok(vec![self.point(i)?]);
+            return self.point(i)?.into_pyobject(py).map(Bound::into_any);
         }
         let c = self.convex();
-        Ok(all(c.points.as_ref(), c.num_points)
+        let points: Vec<[f64; 3]> = all(c.points.as_ref(), c.num_points)
             .iter()
             .map(list3)
-            .collect())
+            .collect();
+        points.into_pyobject(py)
     }
 
     fn normal(&self, index: usize) -> PyResult<[f64; 3]> {

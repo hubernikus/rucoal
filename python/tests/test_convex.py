@@ -72,7 +72,7 @@ def test_index_errors() -> None:
 def test_points_by_index_is_deprecated() -> None:
     """points(i) warns like coal's deprecated overload."""
     with pytest.warns(DeprecationWarning, match="deprecated"):
-        assert tetra().points(1) == [TETRA[1]]
+        assert tetra().points(1) == TETRA[1]  # ty: ignore[deprecated] -- tests the deprecated overload
 
 
 def test_convex_hull_types() -> None:
