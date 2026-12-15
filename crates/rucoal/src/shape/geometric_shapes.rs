@@ -294,7 +294,7 @@ pub struct ConvexBase {
     pub num_points: u32,
     /// Unit outward face normals.
     pub normals: Option<Arc<Vec<Vec3s>>>,
-    /// Face offsets: a point `x` is inside face `i` if `normals[i] . x <= offsets[i]`.
+    /// Face offsets: a point `x` is inside face `i` if `normals[i] . x + offsets[i] <= 0`.
     pub offsets: Option<Arc<Vec<f64>>>,
     /// Number of normals and offsets.
     pub num_normals_and_offsets: u32,
