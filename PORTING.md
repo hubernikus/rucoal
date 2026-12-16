@@ -125,6 +125,7 @@ Layout set up in M0, so tracks add or fill files and rarely touch shared ones.
   `copy_arg` and `no_overload` implement the overloaded constructors (`#[pyo3(signature = (*args))]`).
 - Vectors cross as lists (`math::vec3`, `math::list3`); the reference returns numpy arrays, so tests compare with `np.asarray`.
   Exception: `CollisionObject.getTranslation`/`getRotation` return numpy arrays, since callers do arithmetic on them.
+  numpy is therefore a runtime dependency.
 - `python/rucoal/__init__.py` star-imports the native module: no edit needed.
 - `python/rucoal/_rucoal.pyi` has one section per binding file, headed by a dashed comment naming the file.
   Add each signature to the section of the file that defines the binding.
