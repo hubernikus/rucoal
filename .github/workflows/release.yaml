@@ -150,7 +150,7 @@ jobs:
           if-no-files-found: error
 
   pypi:
-    if: github.event_name == 'push'
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [wheels, sdist, crate]
     runs-on: ubuntu-latest
     environment:
@@ -167,7 +167,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   crates-io:
-    if: github.event_name == 'push'
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [version, wheels, sdist, crate]
     runs-on: ubuntu-latest
     environment:
