@@ -90,7 +90,7 @@ fn cache_reloads_changed_files_only() {
         .and_then(|f| f.set_modified(modified))
         .ok();
     let changed = loader.load(&path, &one);
-    assert_eq!(changed.map(|tv| tv.vertices[1].x), Ok(2.0));
+    assert_eq!(changed.map(|m| m.base().vertices()[1].x), Ok(2.0));
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -103,5 +103,23 @@ fn non_utf8_paths_load() {
     std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").ok();
     let tv = load_polyhedron_from_resource(&path, &Vec3s::repeat(1.0));
     assert_eq!(tv.map(|tv| tv.triangles.len()), Ok(1));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn load_builds_a_model_of_the_bv_type() {
+    let dir = test_dir("mesh_loader_model");
+    let path = dir.join("t.obj");
+    std::fs::write(
+        &path,
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\nf 1 2 4\n",
+    )
+    .ok();
+    for bv in [NodeType::BvAabb, NodeType::BvObbrss, NodeType::BvKdop24] {
+        let model = MeshLoader::new(bv).load(&path, &Vec3s::new(1.0, 2.0, 3.0));
+        assert!(matches!(&model, Ok(m) if m.node_type() == bv && m.get_num_bvs() == 3));
+        let top = model.map(|m| m.base().vertices()[3]);
+        assert_eq!(top, Ok(Vec3s::new(0.0, 0.0, 3.0)));
+    }
     std::fs::remove_dir_all(&dir).ok();
 }
