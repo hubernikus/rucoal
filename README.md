@@ -35,7 +35,7 @@ or at the centre of the node's volume.
 
 - `collide` reports whether two geometries intersect,
   with up to `num_max_contacts` contacts (point, normal, penetration depth)
-  and a lower bound on the distance.
+  and, on request, a lower bound on the distance.
 - `distance` returns the minimum distance, the nearest points and the normal,
   and a signed distance when the geometries penetrate.
 - `compute_contact_patch` turns a collision into planar contact patches.
