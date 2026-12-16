@@ -243,7 +243,9 @@ fn reorder_triangle(convex: &ConvexBase, tri: &mut Triangle) {
 /// Neighbours of each of `num_points` vertices: the vertices next to it along the
 /// boundary of any polygon, in increasing order.
 fn neighbors_of<P: Polygon>(num_points: usize, polygons: &[P]) -> Result<Neighbors, Error> {
-    let mut nneighbors = vec![BTreeSet::new(); num_points];
+    // Sorted, deduplicated (vertex, neighbour) keys replace a set per vertex: height field
+    // queries build a small polytope per cell, where the sets' allocations dominated.
+    let mut keys = Vec::with_capacity(2 * polygons.iter().map(Polygon::len).sum::<usize>());
     for polygon in polygons {
         let n = polygon.len();
         for j in 0..n {
@@ -253,21 +255,32 @@ fn neighbors_of<P: Polygon>(num_points: usize, polygons: &[P]) -> Result<Neighbo
             if pi >= num_points || pj >= num_points || pk >= num_points {
                 return Err(Error::InvalidArgument("Polygon vertex index out of range."));
             }
-            nneighbors[pj].insert(count(pi)?);
-            nneighbors[pj].insert(count(pk)?);
+            let pj = u64::from(count(pj)?) << 32;
+            keys.push(pj | u64::from(count(pi)?));
+            keys.push(pj | u64::from(count(pk)?));
         }
     }
+    keys.sort_unstable();
+    keys.dedup();
     let mut flat = Neighbors {
         offsets: Vec::with_capacity(num_points + 1),
-        indices: Vec::new(),
+        indices: Vec::with_capacity(keys.len()),
     };
     flat.offsets.push(0);
-    for set in nneighbors {
-        if set.len() >= usize::from(u8::MAX) {
+    let mut rest = keys.as_slice();
+    for v in 0..count(num_points)? {
+        let len = rest.partition_point(|key| key >> 32 == u64::from(v));
+        if len >= usize::from(u8::MAX) {
             return Err(Error::InvalidArgument("Too many neighbors."));
         }
-        flat.indices.extend(set);
+        let (own, tail) = rest.split_at(len);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the low half is the neighbour"
+        )]
+        flat.indices.extend(own.iter().map(|key| *key as u32));
         flat.offsets.push(count(flat.indices.len())?);
+        rest = tail;
     }
     Ok(flat)
 }
@@ -737,6 +750,28 @@ mod tests {
         let triangulated = ConvexBase::convex_hull(&pts, false, Some("Qt")).unwrap();
         assert!(triangulated.polygons.is_none());
         assert_eq!(triangulated.base.num_normals_and_offsets, 12);
+    }
+
+    #[test]
+    fn neighbors_sorted_unique_per_vertex() {
+        let quads = [
+            Quadrilateral::new(0, 1, 2, 3),
+            Quadrilateral::new(3, 2, 1, 4),
+        ];
+        let nn = neighbors_of(6, &quads).unwrap();
+        assert_eq!(nn.len(), 6);
+        let expected: [&[u32]; 6] = [&[1, 3], &[0, 2, 4], &[1, 3], &[0, 2, 4], &[1, 3], &[]];
+        for (v, e) in expected.iter().enumerate() {
+            assert_eq!(&nn[v], *e);
+        }
+        let fan = |n: usize| {
+            (1..n)
+                .map(|i| Triangle::new(0, i, i + 1))
+                .collect::<Vec<_>>()
+        };
+        assert!(neighbors_of(256, &fan(254)).is_ok());
+        assert!(neighbors_of(257, &fan(255)).is_err());
+        assert!(neighbors_of(3, &[Triangle::new(0, 1, 3)]).is_err());
     }
 
     #[test]
