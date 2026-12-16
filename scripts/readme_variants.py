@@ -18,7 +18,8 @@ VARIANTS = {
     ROOT / "python/README.md": {"rust-only", "repo-only"},
 }
 TAGS = {"rust-only", "python-only", "repo-only"}
-MARKER = re.compile(r"<!-- (/?)([a-z-]+) -->")
+# Loose on purpose: a misspelled marker must fail, not leak its block as a plain comment.
+MARKER = re.compile(r"<!--\s*(/?)\s*([\w -]*[-_ ]only)\s*-->", re.IGNORECASE)
 SNIPPET = re.compile(r"<!-- --8<-- \[(start|end):[\w-]+\] -->")
 
 
@@ -27,9 +28,12 @@ def variant(text: str, drop: set[str]) -> str:
     out: list[str] = []
     open_tag = None
     for number, line in enumerate(text.splitlines(keepends=True), 1):
-        marker = MARKER.fullmatch(line.strip())
-        if marker and marker[2] in TAGS:
+        marker = MARKER.search(line)
+        if marker:
             closing, tag = marker[1] == "/", marker[2]
+            if tag not in TAGS or marker[0] != line.strip():
+                msg = f"README.md:{number}: unknown or inline marker {line.strip()}"
+                raise ValueError(msg)
             if closing != (open_tag == tag) or (not closing and open_tag):
                 msg = f"README.md:{number}: unbalanced or nested marker {line.strip()}"
                 raise ValueError(msg)

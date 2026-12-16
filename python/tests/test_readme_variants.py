@@ -46,3 +46,24 @@ def test_rejects_broken_markers(text: str) -> None:
     """Unclosed, unopened and nested markers fail instead of leaking a block."""
     with pytest.raises(ValueError, match="marker"):
         readme_variants.variant(text, set())
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<!-- python_only -->\npip\n<!-- /python_only -->\n",
+        "<!-- Python-Only -->\npip\n<!-- /Python-Only -->\n",
+        "pip <!-- python-only -->\n",
+    ],
+)
+def test_rejects_misspelled_markers(text: str) -> None:
+    """A misspelled or inline marker fails instead of leaking its block."""
+    with pytest.raises(ValueError, match="marker"):
+        readme_variants.variant(text, {"python-only"})
+
+
+def test_accepts_unspaced_markers() -> None:
+    """A marker without inner spaces still drops its block."""
+    text = "a\n<!--python-only-->\npip\n<!--/python-only-->\n"
+    out = readme_variants.variant(text, {"python-only"})
+    assert out == readme_variants.HEADER + "a\n"
