@@ -19,10 +19,14 @@
 #include <coal/BVH/BVH_utility.h>
 #include <coal/internal/BV_splitter.h>
 
+#include <algorithm>
+#include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <memory>
 #include <random>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -68,8 +72,9 @@ static void emit(const char* name, const std::vector<Row>& rows) {
   for (const Row& r : rows) {
     std::printf("    &[");
     for (size_t i = 0; i < r.v.size(); ++i) {
-      char buf[32];
-      std::snprintf(buf, sizeof buf, "%.16g", r.v[i]);
+      // Shortest representation that parses back to the same double.
+      char buf[32] = {};
+      std::to_chars(buf, buf + sizeof buf - 1, r.v[i]);
       // Integral values need a decimal point to be f64 literals.
       bool integral = std::string(buf).find_first_of(".e") == std::string::npos;
       std::printf("%s%s%s", i ? ", " : "", buf, integral ? ".0" : "");
@@ -148,17 +153,22 @@ static void hierarchies(std::vector<Row>& rows, const std::vector<Mesh>& meshes,
       }
 }
 
+// Random triangles on distinct vertex triples: triangles on the same vertices give leaf
+// spheres equal up to rounding, which kIOS merges double or keep depending on the last bit.
 static Mesh blob(int nv, int nt) {
   Mesh m;
   Matrix3s R = rot();
   Vec3s scale(3, 1, 0.5);
   for (int i = 0; i < nv; ++i) m.vertices.push_back(R * vec(1).cwiseProduct(scale));
-  for (int i = 0; i < nt; ++i) {
+  std::set<std::array<int, 3> > used;
+  while ((int)m.triangles.size() < nt) {
     std::uniform_int_distribution<int> pick(0, nv - 1);
     int a = pick(rng), b, c;
     do b = pick(rng); while (b == a);
     do c = pick(rng); while (c == a || c == b);
-    m.triangles.push_back(Triangle(a, b, c));
+    std::array<int, 3> key = {a, b, c};
+    std::sort(key.begin(), key.end());
+    if (used.insert(key).second) m.triangles.push_back(Triangle(a, b, c));
   }
   return m;
 }

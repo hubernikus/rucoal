@@ -11,7 +11,7 @@ use rucoal::bv::obb::Obb;
 use rucoal::bv::obbrss::Obbrss;
 use rucoal::bv::rss::Rss;
 use rucoal::bvh::bvh_utility::bvh_extract;
-use rucoal::bvh::{Bv, BvhModel, BvhModelType, SplitMethodType};
+use rucoal::bvh::{Bv, BvhModel, SplitMethodType};
 use rucoal::collision::NodeType;
 use rucoal::math::{Matrix3s, Transform3s, Triangle, Vec3s};
 use rucoal::shape::geometric_shapes_utility::MassProperties;
@@ -26,9 +26,9 @@ use rucoal::shape::geometric_shapes_utility::MassProperties;
 mod data;
 
 const TOL: f64 = 1e-12;
-/// Tolerance of swept-rectangle sizes and origins: they grow by `sqrt(r^2 - dz^2)` for
-/// points near the top or bottom of the radius, where the last bit of `dz` moves the
-/// square root by about `sqrt(ulp)`.
+/// Tolerance of swept-rectangle volumes: a merge fits 16 corner points whose covariance can
+/// have nearly equal eigenvalues, so rounding turns its axes by about 1e-10, and its sizes
+/// grow by `sqrt(r^2 - dz^2)`, which amplifies that to about 1e-8.
 const RECTANGLE_TOL: f64 = 1e-7;
 
 /// Flat values of a bounding volume in the generator's layout.
@@ -145,21 +145,10 @@ fn build<BV: Bv>(mesh: &Mesh, split: SplitMethodType) -> BvhModel<BV> {
     m
 }
 
-/// Flat nodes and primitive order in the generator's layout, and per value whether it is
-/// compared.
-///
-/// The volume of a two-point node of a point cloud is not compared when it is oriented:
-/// the covariance of two points has two zero eigenvalues, so the axes across the segment
-/// are rounding noise that differs between builds of the same code.
+/// Flat nodes and primitive order in the generator's layout.
 #[expect(clippy::cast_precision_loss, reason = "small counts and indices")]
-fn nodes<BV: Bv + Flat>(m: &BvhModel<BV>) -> (Vec<f64>, Vec<bool>) {
-    let oriented = !matches!(
-        BV::NODE_TYPE,
-        NodeType::BvAabb | NodeType::BvKdop16 | NodeType::BvKdop18 | NodeType::BvKdop24
-    );
-    let cloud = m.base.model_type() == BvhModelType::PointCloud;
+fn nodes<BV: Bv + Flat>(m: &BvhModel<BV>) -> Vec<f64> {
     let mut out = vec![m.get_num_bvs() as f64];
-    let mut compared = vec![true];
     for n in m.bvs() {
         out.extend([
             n.base.first_child as f64,
@@ -167,14 +156,10 @@ fn nodes<BV: Bv + Flat>(m: &BvhModel<BV>) -> (Vec<f64>, Vec<bool>) {
             n.base.num_primitives as f64,
         ]);
         n.bv.flat(&mut out);
-        let degenerate = oriented && cloud && n.base.num_primitives == 2;
-        compared.extend([true; 3]);
-        compared.resize(out.len(), !degenerate);
     }
     out.push(m.primitive_indices().len() as f64);
     out.extend(m.primitive_indices().iter().map(|&i| i as f64));
-    compared.resize(out.len(), true);
-    (out, compared)
+    out
 }
 
 #[expect(
@@ -208,7 +193,7 @@ fn check<BV: Bv + Flat>(mesh: &Mesh, row: &[f64]) {
         }
         _ => {}
     }
-    let (got, compared) = nodes(&m);
+    let got = nodes(&m);
     let tol = match BV::NODE_TYPE {
         NodeType::BvRss | NodeType::BvObbrss => RECTANGLE_TOL,
         _ => TOL,
@@ -221,7 +206,7 @@ fn check<BV: Bv + Flat>(mesh: &Mesh, row: &[f64]) {
     assert_eq!(got.len(), want.len(), "{what}: length");
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
         assert!(
-            !compared[i] || (g - w).abs() <= tol,
+            (g - w).abs() <= tol,
             "{what} value {i}: got {g}, want {w}"
         );
     }
