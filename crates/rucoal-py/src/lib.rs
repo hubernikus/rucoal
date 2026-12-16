@@ -40,23 +40,54 @@ fn add_enum<T: IntEnum>(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("_ENUMS", enums)
 }
 
-/// The Python class of `T`.
-fn enum_class<T: IntEnum>(py: Python<'_>) -> PyResult<Bound<'_, PyType>> {
-    Ok(enums(py)
-        .as_any()
-        .get_item(T::NAME)?
-        .cast_into::<PyType>()?)
+/// The Python class of an [`IntEnum`] and its named members, looked up once.
+pub(crate) struct EnumClass {
+    class: Py<PyType>,
+    members: Vec<(i32, Py<PyAny>)>,
+}
+
+/// The class of `T`, cached in `cache` once the package has built it.
+fn enum_class<'a, T: IntEnum>(
+    py: Python<'_>,
+    cache: &'a PyOnceLock<EnumClass>,
+) -> PyResult<&'a EnumClass> {
+    cache.get_or_try_init(py, || {
+        let class = enums(py)
+            .as_any()
+            .get_item(T::NAME)?
+            .cast_into::<PyType>()?;
+        let members = T::MEMBERS
+            .iter()
+            .map(|&(name, value)| Ok((value, class.getattr(name)?.unbind())))
+            .collect::<PyResult<_>>()?;
+        Ok(EnumClass {
+            class: class.unbind(),
+            members,
+        })
+    })
 }
 
 /// The Python member of `v`.
-fn enum_to_py<'py, T: IntEnum>(py: Python<'py>, v: &T) -> PyResult<Bound<'py, PyAny>> {
-    enum_class::<T>(py)?.call1((v.value(),))
+fn enum_to_py<'py, T: IntEnum>(
+    py: Python<'py>,
+    v: &T,
+    cache: &PyOnceLock<EnumClass>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let class = enum_class::<T>(py, cache)?;
+    let value = v.value();
+    match class.members.iter().find(|m| m.0 == value) {
+        Some((_, member)) => Ok(member.bind(py).clone()),
+        None => class.class.bind(py).call1((value,)),
+    }
 }
 
 /// The value of a member of `T`'s class; other objects, plain integers too, raise
 /// `TypeError`, as they do in the reference.
-fn enum_from_py<T: IntEnum>(obj: Borrowed<'_, '_, PyAny>) -> PyResult<T> {
-    if !obj.is_instance(enum_class::<T>(obj.py())?.as_any())? {
+fn enum_from_py<T: IntEnum>(
+    obj: Borrowed<'_, '_, PyAny>,
+    cache: &PyOnceLock<EnumClass>,
+) -> PyResult<T> {
+    if !obj.is_instance(enum_class::<T>(obj.py(), cache)?.class.bind(obj.py()))? {
         return Err(PyTypeError::new_err(format!(
             "expected {}, got {}",
             T::NAME,
@@ -71,11 +102,20 @@ fn enum_from_py<T: IntEnum>(obj: Borrowed<'_, '_, PyAny>) -> PyResult<T> {
 /// Converts `$py`, an [`IntEnum`], from and to its Python class's members.
 macro_rules! int_enum_conversions {
     ($py:ty) => {
+        impl $py {
+            /// The Python class, looked up on first use.
+            fn class_cache() -> &'static pyo3::sync::PyOnceLock<$crate::EnumClass> {
+                static CLASS: pyo3::sync::PyOnceLock<$crate::EnumClass> =
+                    pyo3::sync::PyOnceLock::new();
+                &CLASS
+            }
+        }
+
         impl pyo3::FromPyObject<'_, '_> for $py {
             type Error = pyo3::PyErr;
 
             fn extract(obj: pyo3::Borrowed<'_, '_, pyo3::PyAny>) -> pyo3::PyResult<Self> {
-                $crate::enum_from_py(obj)
+                $crate::enum_from_py(obj, Self::class_cache())
             }
         }
 
@@ -85,7 +125,7 @@ macro_rules! int_enum_conversions {
             type Error = pyo3::PyErr;
 
             fn into_pyobject(self, py: pyo3::Python<'py>) -> pyo3::PyResult<Self::Output> {
-                $crate::enum_to_py(py, &self)
+                $crate::enum_to_py(py, &self, Self::class_cache())
             }
         }
     };
