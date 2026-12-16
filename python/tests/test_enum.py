@@ -34,3 +34,12 @@ def test_pickle_keeps_members(protocol: int) -> None:
     back = pickle.loads(pickle.dumps(union, protocol))  # noqa: S301 -- data pickled here
     assert type(back) is rucoal.CollisionRequestFlag
     assert int(back) == UNION
+
+
+def test_star_import_holds_no_helpers() -> None:
+    """`from rucoal import *` brings the API, not the modules and types the package uses."""
+    names: dict[str, object] = {}
+    exec("from rucoal import *", names)  # noqa: S102 -- a star import needs a fresh namespace
+    assert "GJKVariant" in names
+    assert "CONTACT" in names
+    assert {"copyreg", "enum", "Any", "ClassVar", "NoReturn", "Self"}.isdisjoint(names)

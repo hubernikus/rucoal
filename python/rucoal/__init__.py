@@ -92,3 +92,5 @@ for _name, (_members, _is_flag) in _specs.items():
 for _member in (*_specs["CollisionRequestFlag"], *_specs["ContactPatchDirection"]):
     setattr(_rucoal, _member.name, _member)
     globals()[_member.name] = _member
+# Keep the helpers above out of `from rucoal import *`.
+del copyreg, enum, Any, ClassVar, NoReturn, Self
