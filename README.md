@@ -33,19 +33,6 @@ or at the centre of the node's volume.
 
 ### Queries
 
-```mermaid
-flowchart LR
-    A[collide / distance] --> B{node types}
-    B -- shape, shape --> C[analytic pair]
-    B -- shape, shape --> D[GJK, then EPA if penetrating]
-    B -- BVH, height field, octree --> E[tree traversal]
-    E -- leaf pairs --> C
-    E -- leaf pairs --> D
-    C --> F[contacts, distance, nearest points]
-    D --> F
-    F --> G[contact patches]
-```
-
 - `collide` reports whether two geometries intersect,
   with up to `num_max_contacts` contacts (point, normal, penetration depth)
   and a lower bound on the distance.
