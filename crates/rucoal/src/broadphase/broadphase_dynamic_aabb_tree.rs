@@ -186,8 +186,7 @@ impl<O: BroadPhaseObject> BroadPhaseCollisionManager<O> for DynamicAABBTreeColli
         callback.init();
         if let Some(root) = self.dtree.get_root() {
             let mut min_dist = f64::MAX;
-            let bv = obj.aabb();
-            distance_recurse_query(&self.dtree, root, (obj, &bv), callback, &mut min_dist);
+            distance_recurse_query(&self.dtree, root, &Query::new(obj), callback, &mut min_dist);
         }
     }
 
@@ -403,11 +402,11 @@ fn distance_recurse<O: BroadPhaseObject>(
     }
 }
 
-/// Distance of `query`, an object with its box, to the subtree `root`.
+/// Distance of `query` to the subtree `root`.
 fn distance_recurse_query<O: BroadPhaseObject>(
     tree: &Tree<O>,
     root: NodeId,
-    query: (&O, &O::BV),
+    query: &Query<'_, O>,
     callback: &mut dyn DistanceCallBackBase<O>,
     min_dist: &mut f64,
 ) -> bool {
@@ -416,10 +415,10 @@ fn distance_recurse_query<O: BroadPhaseObject>(
         return node
             .data
             .as_ref()
-            .is_some_and(|leaf| callback.distance(leaf, query.0, min_dist));
+            .is_some_and(|leaf| callback.distance(leaf, query.obj, min_dist));
     };
-    let d1 = query.1.distance(&tree.node(c0).bv);
-    let d2 = query.1.distance(&tree.node(c1).bv);
+    let d1 = query.bv.distance(&tree.node(c0).bv);
+    let d2 = query.bv.distance(&tree.node(c1).bv);
     visit_closer_first((d1, c0), (d2, c1), min_dist, |c, min_dist| {
         distance_recurse_query(tree, c, query, callback, min_dist)
     })
