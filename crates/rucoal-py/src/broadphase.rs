@@ -284,14 +284,26 @@ impl PyCollisionCallBackDefault {
     ) -> PyResult<bool> {
         let mut data = self.data.bind(py).borrow_mut();
         let result = data.result.clone_ref(py);
-        let before = result.bind(py).borrow().0.num_contacts();
+        let before = result.bind(py).borrow().num_contacts_before();
+        let mut ids = None;
         let ret = data.with(py, |data| {
-            with_objects(py, o1, o2, |a, b| default_collision_function(a, b, data))
+            with_objects(py, o1, o2, |a, b| {
+                ids = Some((
+                    a.collision_geometry().geometry.id(),
+                    b.collision_geometry().geometry.id(),
+                ));
+                default_collision_function(a, b, data)
+            })
         });
-        let mut result = result.bind(py).borrow_mut();
-        if result.0.num_contacts() != before {
+        if let Some((id1, id2)) = ids {
             let (o1, o2) = (o1.bind(py).borrow(), o2.bind(py).borrow());
-            result.keep_objects([o1.geometry.bind(py).as_any(), o2.geometry.bind(py).as_any()])?;
+            result.bind(py).borrow_mut().keep_objects(
+                before,
+                [
+                    (id1, o1.geometry.bind(py).as_any()),
+                    (id2, o2.geometry.bind(py).as_any()),
+                ],
+            );
         }
         ret
     }

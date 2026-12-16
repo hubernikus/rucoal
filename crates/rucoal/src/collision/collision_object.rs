@@ -153,7 +153,7 @@ impl NodeType {
 ///
 /// It is the address of the geometry's data: equal ids mean the same geometry while it
 /// lives and does not move. It cannot be turned back into a reference.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GeometryId(usize);
 
 impl GeometryId {

@@ -134,3 +134,18 @@ def test_contacts_keep_their_geometries() -> None:
     assert c.o2 == rucoal.Sphere(0.5)
     res.addContact(c)
     assert res.getContact(0).o2 is c.o2
+
+
+def test_broadphase_contacts_keep_their_geometries() -> None:
+    """Each broadphase contact gives back its pair."""
+    spheres = [rucoal.Sphere(0.4 + 0.01 * i) for i in range(6)]
+    manager = rucoal.DynamicAABBTreeCollisionManager()
+    for i, s in enumerate(spheres):
+        manager.registerObject(rucoal.CollisionObject(s, at(0.7 * i)))
+    manager.setup()
+    callback = rucoal.CollisionCallBackDefault()
+    callback.data.request.num_max_contacts = 100
+    manager.collide(callback)
+    contacts = callback.data.result.getContacts()
+    pairs = sorted(sorted((spheres.index(c.o1), spheres.index(c.o2))) for c in contacts)
+    assert pairs == [[i, i + 1] for i in range(5)]
