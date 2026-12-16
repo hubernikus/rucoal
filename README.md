@@ -1,7 +1,7 @@
 # rucoal
 
 RUst COllision Avoidance Library (RUCOAL):
-collision detection and distance computation for Rust and Python.
+collision detection and distance computation.
 
 Status: pre-release (0.x).
 The API may still change between minor versions.
@@ -44,7 +44,7 @@ or at the centre of the node's volume.
   and, on request, a lower bound on the distance.
 - `distance` returns the minimum distance, the nearest points and the normal,
   and a signed distance when the geometries penetrate.
-- `compute_contact_patch` turns a collision into planar contact patches.
+- Contact patch computation turns a collision into planar contact patches.
 - Shape pairs with a closed-form solution use it:
   sphere with sphere, box, capsule, cylinder or triangle;
   capsule with capsule;
@@ -67,13 +67,19 @@ within one manager or between two.
 
 ### Serialization
 
+<!-- rust-only -->
 With the `serde` feature, transforms, shapes, BVH models, height fields,
 bounding volumes other than k-DOPs, requests and results
 derive `Serialize` and `Deserialize`.
+<!-- /rust-only -->
+
+<!-- python-only -->
 In Python, transforms, shapes, AABBs, BVH models and height fields pickle.
+<!-- /python-only -->
 
 ## Usage
 
+<!-- rust-only -->
 ### Rust
 
 ```sh
@@ -108,7 +114,9 @@ assert!(result.is_collision());
 let depth = result.contacts()[0].penetration_depth;
 assert!((depth + 0.2).abs() < 1e-9);
 ```
+<!-- /rust-only -->
 
+<!-- python-only -->
 ### Python
 
 Wheels on PyPI need Python 3.12 or newer.
@@ -137,8 +145,10 @@ rucoal.collide(sphere, at_origin, cube, near, rucoal.CollisionRequest(), result)
 print(result.isCollision(), round(result.getContact(0).penetration_depth, 9))
 # True -0.2
 ```
+<!-- /python-only -->
 
 <!-- --8<-- [end:overview] -->
+<!-- repo-only -->
 ### From source
 
 Development runs in a Docker container built from `Dockerfile`:
@@ -163,6 +173,7 @@ and `pip install .` builds and installs the Python package.
 
 `./dev.sh make bench` times the queries in Rust (`crates/rucoal/benches/queries.rs`)
 and through the Python bindings (`bench/compare.py`).
+<!-- /repo-only -->
 
 ## License
 

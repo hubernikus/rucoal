@@ -15,7 +15,7 @@ NO_PY := $(if $(filter 0,$(PYTHON)),--exclude rucoal-py,)
 # version: a venv does not survive a Python upgrade of the image.
 DOCS_VENV := /opt/rust/cargo/registry/docs-venv-$(shell { python3 --version; cat docs/requirements.txt; } | sha256sum | cut -c1-12)
 
-.PHONY: build wheel fmt lint test ci bench media docs docs-serve
+.PHONY: build wheel fmt lint test ci bench media docs docs-serve readmes
 
 build:
 	cargo build --workspace --all-targets --all-features $(NO_PY)
@@ -32,6 +32,7 @@ fmt:
 	ruff check --fix
 
 lint:
+	python3 scripts/readme_variants.py --check
 	cargo fmt --all --check
 	cargo clippy --workspace --all-targets --all-features $(NO_PY) -- -D warnings
 	RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps $(NO_PY)
@@ -49,6 +50,10 @@ ifneq ($(PYTHON),0)
 endif
 
 ci: lint test
+
+# Writes the crates.io and PyPI READMEs from README.md; lint fails when they are stale.
+readmes:
+	python3 scripts/readme_variants.py
 
 # Rust timings, then the same cases through both Python APIs, in release builds.
 bench:
