@@ -53,7 +53,9 @@ def collide_rows(m: ModuleType, args: tuple[Obj, ...], *, functor: bool) -> tupl
 
 
 @pytest.mark.parametrize("kind", HF_TYPES)
-@pytest.mark.parametrize("shape", ["Cylinder", "Cone", "Ellipsoid", "Box"])
+@pytest.mark.parametrize(
+    "shape", ["Sphere", "Capsule", "Cylinder", "Cone", "Ellipsoid", "Box", "Convex"]
+)
 @pytest.mark.parametrize("shape_first", [False, True], ids=["hfield-shape", "shape-hfield"])
 @pytest.mark.parametrize("functor", [False, True], ids=["collide", "ComputeCollision"])
 def test_collide_posed(
@@ -190,3 +192,25 @@ def test_bounding_volume_guess(impl: ModuleType, kind: str) -> None:
     (n_ref, ref), (n_got, got) = rows
     assert n_got == n_ref
     compare_contacts(ref, got, "b1", "bounding volume guess")
+
+
+@pytest.mark.parametrize("kind", HF_TYPES)
+@pytest.mark.parametrize("shape", ["Sphere", "Box", "Convex"])
+def test_margin_and_swept_sphere(impl: ModuleType, kind: str, shape: str) -> None:
+    """A security margin and an inflated shape move the contacts or raise like coal."""
+    rows = []
+    for m in (REF, impl):
+        sh = SHAPES[shape](m)
+        sh.setSweptSphereRadius(0.03)
+        req = m.CollisionRequest(m.CollisionRequestFlag.CONTACT, 50)
+        req.security_margin = 0.02
+        res = m.CollisionResult()
+        tf = transform(m, random_rotation(np.random.default_rng(5)), np.array([0.1, 0.05, 0.55]))
+        try:
+            rows.append((m.collide(height_field(m, kind), m.Transform3s(), sh, tf, req, res), res))
+        except RuntimeError as e:
+            rows.append((type(e), None))
+    (n_ref, ref), (n_got, got) = rows
+    assert n_got == n_ref
+    if ref is not None:
+        compare_contacts(ref, got, "b1", "margin")
