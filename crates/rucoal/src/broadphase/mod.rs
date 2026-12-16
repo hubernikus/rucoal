@@ -10,7 +10,10 @@ pub mod detail;
 pub use broadphase_callbacks::{CollisionCallBackBase, DistanceCallBackBase};
 pub use broadphase_collision_manager::{BroadPhaseCollisionManager, BroadPhaseObject};
 pub use broadphase_dynamic_aabb_tree::DynamicAABBTreeCollisionManager;
-pub use default_broadphase_callbacks::{CollisionCallBackCollect, CollisionData, DistanceData};
+pub use default_broadphase_callbacks::{
+    CollisionCallBackCollect, CollisionData, DistanceData, default_collision_function,
+    default_distance_function,
+};
 pub use detail::hierarchy_tree::{BoundingVolume, HierarchyTree};
 pub use detail::node_base::{NodeBase, NodeId};
 

@@ -686,13 +686,13 @@ impl<'py> Geometry<'py> {
 }
 
 /// A borrowed geometry with its local box.
-struct Borrowed<'py> {
+pub(crate) struct Borrowed<'py> {
     geometry: Geometry<'py>,
     aabb_local: Aabb,
 }
 
 impl<'py> Borrowed<'py> {
-    fn new(obj: &Bound<'py, PyAny>) -> PyResult<Self> {
+    pub(crate) fn new(obj: &Bound<'py, PyAny>) -> PyResult<Self> {
         let geometry = Geometry::new(obj)?;
         let aabb_local = match &geometry {
             Geometry::Bvh(m) => m.0.base().aabb_local,
@@ -704,7 +704,7 @@ impl<'py> Borrowed<'py> {
         })
     }
 
-    fn as_ref(&self) -> CollisionGeometryRef<'_> {
+    pub(crate) fn as_ref(&self) -> CollisionGeometryRef<'_> {
         CollisionGeometryRef {
             geometry: self.geometry.geometry_ref(),
             aabb_local: self.aabb_local,
@@ -869,9 +869,9 @@ fn numpy_array<'py>(py: Python<'py>, value: impl IntoPyObject<'py>) -> PyResult<
 /// The box is shared with the objects `getAABB` returns, so they follow `computeAABB`.
 #[pyclass(name = "CollisionObject", module = "rucoal")]
 pub(crate) struct PyCollisionObject {
-    geometry: Py<PyCollisionGeometry>,
-    tf: Transform3s,
-    aabb: Py<PyAabb>,
+    pub(crate) geometry: Py<PyCollisionGeometry>,
+    pub(crate) tf: Transform3s,
+    pub(crate) aabb: Py<PyAabb>,
 }
 
 impl PyCollisionObject {
