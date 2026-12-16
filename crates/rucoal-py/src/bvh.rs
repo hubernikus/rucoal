@@ -15,7 +15,7 @@ use crate::math::{PyTriangle, list3, rows3, vec3};
 use crate::shape::{
     PyCollisionGeometry, PyConvex, PyConvexBase, PyNodeType, PyObjectType, shape_init,
 };
-use crate::{Reduced, deprecated, from_state, no_overload, reduce, value_error};
+use crate::{Reduced, deprecated, from_state, no_overload, py_error, reduce};
 
 py_enum!(PyBvhModelType = BvhModelType, "BVHModelType" {
     Unknown = "BVH_MODEL_UNKNOWN",
@@ -51,7 +51,8 @@ pub(crate) struct PyBvhModelObbrss;
 /// the types without a class of their own.
 pub(crate) fn wrap(py: Python<'_>, model: AnyBvhModel) -> PyResult<Py<PyAny>> {
     let node_type = model.node_type();
-    let init = PyClassInitializer::from(PyCollisionGeometry).add_subclass(PyBvhModelBase(model));
+    let init = PyClassInitializer::from(PyCollisionGeometry::default())
+        .add_subclass(PyBvhModelBase(model));
     Ok(match node_type {
         NodeType::BvObb => Bound::new(py, init.add_subclass(PyBvhModelObb))?.into_any(),
         NodeType::BvObbrss => Bound::new(py, init.add_subclass(PyBvhModelObbrss))?.into_any(),
@@ -77,7 +78,10 @@ fn new_model(
         _ => None,
     }
     .ok_or_else(|| no_overload(class, args))?;
-    Ok(PyClassInitializer::from(PyCollisionGeometry).add_subclass(PyBvhModelBase(model)))
+    Ok(
+        PyClassInitializer::from(PyCollisionGeometry::default())
+            .add_subclass(PyBvhModelBase(model)),
+    )
 }
 
 #[pymethods]
@@ -185,7 +189,7 @@ impl PyBvhModelBase {
         self.0
             .base_mut()
             .build_convex_representation(share_memory)
-            .map_err(value_error)
+            .map_err(py_error)
     }
 
     #[pyo3(name = "buildConvexHull", signature = (keepTriangle, qhullCommand = None))]
@@ -198,7 +202,7 @@ impl PyBvhModelBase {
         self.0
             .base_mut()
             .build_convex_hull(keepTriangle, qhullCommand)
-            .map_err(value_error)
+            .map_err(py_error)
     }
 
     #[pyo3(name = "beginModel", signature = (num_tris = 0, num_vertices = 0))]

@@ -504,12 +504,12 @@ pub trait ComputeBv<BV> {
     /// Volume of type `BV` around `self` in pose `tf`.
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] for a shape with a swept-sphere radius where the volume
-    /// does not support it.
+    /// [`Error::Runtime`] for a shape with a swept-sphere radius where the volume does not
+    /// support it.
     fn compute_bv(&self, tf: &Transform3s) -> Result<BV, Error>;
 }
 
-const SWEPT_SPHERE: Error = Error::InvalidArgument("Swept-sphere radius not yet supported.");
+const SWEPT_SPHERE: Error = Error::Runtime("Swept-sphere radius not yet supported.");
 
 fn check_no_swept_sphere(base: ShapeBase) -> Result<(), Error> {
     if base.swept_sphere_radius() > 0.0 {

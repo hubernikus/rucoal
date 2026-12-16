@@ -68,8 +68,9 @@ pub trait MeshQueries: TraversalBv {
     /// contacts.
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] for a negative security margin, a model that is no
-    /// triangle mesh, or a shape whose volume cannot be computed; the narrow phase errors.
+    /// [`Error::InvalidArgument`] for a negative security margin or a model that is no
+    /// triangle mesh; [`Error::Runtime`] for a shape whose volume cannot be computed; the
+    /// narrow phase errors.
     fn mesh_shape_collide<S: AsShapeRef + ComputeBv<Self>>(
         model1: &BvhModel<Self>,
         tf1: &Transform3s,
@@ -84,8 +85,8 @@ pub trait MeshQueries: TraversalBv {
     /// distance of `result`.
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] for a model that is no triangle mesh or a shape whose
-    /// volume cannot be computed; the narrow phase errors.
+    /// [`Error::InvalidArgument`] for a model that is no triangle mesh; [`Error::Runtime`]
+    /// for a shape whose volume cannot be computed; the narrow phase errors.
     fn mesh_shape_distance<S: AsShapeRef + ComputeBv<Self>>(
         model1: &BvhModel<Self>,
         tf1: &Transform3s,

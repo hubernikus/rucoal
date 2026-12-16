@@ -1,17 +1,30 @@
-//! Bindings of `rucoal::collision`: requests, results and contacts.
+//! Bindings of `rucoal::collision`: requests, results, contacts, objects and the queries.
 
+use pyo3::PyClass;
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::PyTuple;
+use pyo3::types::{PyBool, PyTuple};
+use rucoal::bv::aabb::Aabb;
 use rucoal::collision::{
-    CollisionRequest, CollisionRequestFlag, CollisionResult, Contact, CpuTimes, DistanceRequest,
-    DistanceResult,
+    AnyGeometryRef, CollisionGeometryRef, CollisionRequest, CollisionRequestFlag, CollisionResult,
+    ComputeCollision, ComputeDistance, Contact, CpuTimes, DistanceRequest, DistanceResult,
+    compute_world_aabb,
 };
 use rucoal::math::{
-    GjkConvergenceCriterion, GjkConvergenceCriterionType, GjkInitialGuess, GjkVariant,
+    DUMMY_PRECISION, GjkConvergenceCriterion, GjkConvergenceCriterionType, GjkInitialGuess,
+    GjkVariant, Transform3s,
 };
+use rucoal::narrowphase::gjk_solver::GjkSolver;
+use rucoal::traversal::AnyShapeRef;
 
-use crate::math::{list3, vec3};
-use crate::{deprecated, no_overload, value_error};
+use crate::bv::PyAabb;
+use crate::bvh::PyBvhModelBase;
+use crate::math::{PyTransform3s, list3, mat3, rows3, vec3};
+use crate::shape::{
+    PyBox, PyCapsule, PyCollisionGeometry, PyCone, PyConvexBase, PyCylinder, PyEllipsoid,
+    PyHalfspace, PyNodeType, PyObjectType, PyPlane, PySphere, PyTriangleP,
+};
+use crate::{deprecated, no_overload, py_error};
 
 py_enum!(PyGjkInitialGuess = GjkInitialGuess, "GJKInitialGuess" {
     DefaultGuess = "DefaultGuess",
@@ -518,10 +531,7 @@ query_result_class!(PyCollisionResult = CollisionResult, "CollisionResult", {
 
     #[pyo3(name = "getContact")]
     fn get_contact(&self, i: usize) -> PyResult<PyContact> {
-        self.0
-            .contact(i)
-            .map(|c| PyContact(*c))
-            .map_err(value_error)
+        self.0.contact(i).map(|c| PyContact(*c)).map_err(py_error)
     }
 
     #[pyo3(name = "getContacts")]
@@ -605,6 +615,400 @@ query_result_class!(PyDistanceResult = DistanceResult, "DistanceResult", {
     }
 });
 
+/// A Python geometry borrowed for a query.
+pub(crate) enum Geometry<'py> {
+    Triangle(PyRef<'py, PyTriangleP>),
+    Box(PyRef<'py, PyBox>),
+    Sphere(PyRef<'py, PySphere>),
+    Ellipsoid(PyRef<'py, PyEllipsoid>),
+    Capsule(PyRef<'py, PyCapsule>),
+    Cone(PyRef<'py, PyCone>),
+    Cylinder(PyRef<'py, PyCylinder>),
+    Halfspace(PyRef<'py, PyHalfspace>),
+    Plane(PyRef<'py, PyPlane>),
+    Convex(PyRef<'py, PyConvexBase>),
+    Bvh(PyRef<'py, PyBvhModelBase>),
+}
+
+impl<'py> Geometry<'py> {
+    /// Borrows a shape or mesh; other objects raise `TypeError`.
+    pub(crate) fn new(obj: &Bound<'py, PyAny>) -> PyResult<Self> {
+        macro_rules! try_cast {
+            ($($py:ident => $variant:ident),*) => {$(
+                if let Ok(g) = obj.cast::<$py>() {
+                    return Ok(Self::$variant(g.borrow()));
+                }
+            )*};
+        }
+        try_cast!(
+            PyTriangleP => Triangle,
+            PyBox => Box,
+            PySphere => Sphere,
+            PyEllipsoid => Ellipsoid,
+            PyCapsule => Capsule,
+            PyCone => Cone,
+            PyCylinder => Cylinder,
+            PyHalfspace => Halfspace,
+            PyPlane => Plane,
+            PyConvexBase => Convex,
+            PyBvhModelBase => Bvh
+        );
+        Err(PyTypeError::new_err(format!(
+            "unsupported geometry {}",
+            obj.get_type().name()?
+        )))
+    }
+
+    /// The shape or mesh.
+    pub(crate) fn geometry_ref(&self) -> AnyGeometryRef<'_> {
+        match self {
+            Self::Triangle(g) => (&g.0).into(),
+            Self::Box(g) => (&g.0).into(),
+            Self::Sphere(g) => (&g.0).into(),
+            Self::Ellipsoid(g) => (&g.0).into(),
+            Self::Capsule(g) => (&g.0).into(),
+            Self::Cone(g) => (&g.0).into(),
+            Self::Cylinder(g) => (&g.0).into(),
+            Self::Halfspace(g) => (&g.0).into(),
+            Self::Plane(g) => (&g.0).into(),
+            Self::Convex(g) => (&g.0.base).into(),
+            Self::Bvh(g) => (&g.0).into(),
+        }
+    }
+
+    /// The shape, or `None` for a mesh.
+    pub(crate) fn shape_ref(&self) -> Option<AnyShapeRef<'_>> {
+        match self.geometry_ref() {
+            AnyGeometryRef::Shape(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
+/// A borrowed geometry with its local box.
+struct Borrowed<'py> {
+    geometry: Geometry<'py>,
+    aabb_local: Aabb,
+}
+
+impl<'py> Borrowed<'py> {
+    fn new(obj: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let geometry = Geometry::new(obj)?;
+        let aabb_local = match &geometry {
+            Geometry::Bvh(m) => m.0.base().aabb_local,
+            _ => obj.cast::<PyCollisionGeometry>()?.borrow().0.aabb_local,
+        };
+        Ok(Self {
+            geometry,
+            aabb_local,
+        })
+    }
+
+    fn as_ref(&self) -> CollisionGeometryRef<'_> {
+        CollisionGeometryRef {
+            geometry: self.geometry.geometry_ref(),
+            aabb_local: self.aabb_local,
+        }
+    }
+}
+
+/// Arguments of a query: `(o1, o2, request, result)` with two `CollisionObject`s or
+/// `(o1, tf1, o2, tf2, request, result)` with two geometries.
+type QueryArgs<'py, Req, Res> = (
+    Bound<'py, PyAny>,
+    Transform3s,
+    Bound<'py, PyAny>,
+    Transform3s,
+    Bound<'py, Req>,
+    Bound<'py, Res>,
+);
+
+fn query_args<'py, Req: PyClass, Res: PyClass>(
+    name: &str,
+    args: &Bound<'py, PyTuple>,
+) -> PyResult<QueryArgs<'py, Req, Res>> {
+    let py = args.py();
+    let item = |i: usize| args.get_item(i);
+    let (g1, tf1, g2, tf2) = match args.len() {
+        4 => {
+            let o1 = item(0)?.cast_into::<PyCollisionObject>()?;
+            let o2 = item(1)?.cast_into::<PyCollisionObject>()?;
+            let (o1, o2) = (o1.borrow(), o2.borrow());
+            (
+                o1.geometry.bind(py).clone().into_any(),
+                o1.tf,
+                o2.geometry.bind(py).clone().into_any(),
+                o2.tf,
+            )
+        }
+        6 => (
+            item(0)?,
+            item(1)?.cast::<PyTransform3s>()?.borrow().0,
+            item(2)?,
+            item(3)?.cast::<PyTransform3s>()?.borrow().0,
+        ),
+        n => {
+            return Err(PyTypeError::new_err(format!(
+                "no {name} overload takes {n} arguments"
+            )));
+        }
+    };
+    let n = args.len();
+    Ok((
+        g1,
+        tf1,
+        g2,
+        tf2,
+        item(n - 2)?.cast_into::<Req>()?,
+        item(n - 1)?.cast_into::<Res>()?,
+    ))
+}
+
+/// `collide(o1, o2, request, result)` on objects or
+/// `collide(o1, tf1, o2, tf2, request, result)` on geometries.
+#[pyfunction]
+#[pyo3(signature = (*args))]
+fn collide(args: &Bound<'_, PyTuple>) -> PyResult<usize> {
+    let (g1, tf1, g2, tf2, request, result) =
+        query_args::<PyCollisionRequest, PyCollisionResult>("collide", args)?;
+    let (b1, b2) = (Borrowed::new(&g1)?, Borrowed::new(&g2)?);
+    rucoal::collision::collide(
+        b1.as_ref(),
+        &tf1,
+        b2.as_ref(),
+        &tf2,
+        &mut request.borrow_mut().0,
+        &mut result.borrow_mut().0,
+    )
+    .map_err(py_error)
+}
+
+/// `distance(o1, o2, request, result)` on objects or
+/// `distance(o1, tf1, o2, tf2, request, result)` on geometries.
+#[pyfunction]
+#[pyo3(signature = (*args))]
+fn distance(args: &Bound<'_, PyTuple>) -> PyResult<f64> {
+    let (g1, tf1, g2, tf2, request, result) =
+        query_args::<PyDistanceRequest, PyDistanceResult>("distance", args)?;
+    let (b1, b2) = (Borrowed::new(&g1)?, Borrowed::new(&g2)?);
+    rucoal::collision::distance(
+        b1.as_ref(),
+        &tf1,
+        b2.as_ref(),
+        &tf2,
+        &mut request.borrow_mut().0,
+        &mut result.borrow_mut().0,
+    )
+    .map_err(py_error)
+}
+
+/// Defines a Python query class over two fixed geometries with a persistent solver.
+macro_rules! compute_class {
+    ($py:ident = $rust:ident, $name:literal, $req:ident, $res:ident -> $ret:ty) => {
+        #[doc = concat!("Python `", $name, "`.")]
+        #[pyclass(name = $name, module = "rucoal")]
+        pub(crate) struct $py {
+            o1: Py<PyCollisionGeometry>,
+            o2: Py<PyCollisionGeometry>,
+            solver: GjkSolver,
+        }
+
+        #[pymethods]
+        impl $py {
+            #[new]
+            fn new(
+                o1: &Bound<'_, PyCollisionGeometry>,
+                o2: &Bound<'_, PyCollisionGeometry>,
+            ) -> PyResult<Self> {
+                let (b1, b2) = (Borrowed::new(o1.as_any())?, Borrowed::new(o2.as_any())?);
+                $rust::new(b1.as_ref(), b2.as_ref()).map_err(py_error)?;
+                Ok(Self {
+                    o1: o1.clone().unbind(),
+                    o2: o2.clone().unbind(),
+                    solver: GjkSolver::default(),
+                })
+            }
+
+            fn __call__(
+                &mut self,
+                py: Python<'_>,
+                tf1: PyRef<'_, PyTransform3s>,
+                tf2: PyRef<'_, PyTransform3s>,
+                request: &Bound<'_, $req>,
+                result: &Bound<'_, $res>,
+            ) -> PyResult<$ret> {
+                let (b1, b2) = (
+                    Borrowed::new(self.o1.bind(py).as_any())?,
+                    Borrowed::new(self.o2.bind(py).as_any())?,
+                );
+                let mut query = $rust::new(b1.as_ref(), b2.as_ref()).map_err(py_error)?;
+                query.solver = std::mem::take(&mut self.solver);
+                let ret = query.call(
+                    &tf1.0,
+                    &tf2.0,
+                    &mut request.borrow_mut().0,
+                    &mut result.borrow_mut().0,
+                );
+                self.solver = query.solver;
+                ret.map_err(py_error)
+            }
+        }
+    };
+}
+
+compute_class!(PyComputeCollision = ComputeCollision, "ComputeCollision", PyCollisionRequest, PyCollisionResult -> usize);
+compute_class!(PyComputeDistance = ComputeDistance, "ComputeDistance", PyDistanceRequest, PyDistanceResult -> f64);
+
+/// `value` as a numpy array.
+fn numpy_array<'py>(py: Python<'py>, value: impl IntoPyObject<'py>) -> PyResult<Bound<'py, PyAny>> {
+    py.import("numpy")?.call_method1("array", (value,))
+}
+
+/// Python `CollisionObject`: a geometry at a pose, with its world bounding box.
+///
+/// The box is shared with the objects `getAABB` returns, so they follow `computeAABB`.
+#[pyclass(name = "CollisionObject", module = "rucoal")]
+pub(crate) struct PyCollisionObject {
+    geometry: Py<PyCollisionGeometry>,
+    tf: Transform3s,
+    aabb: Py<PyAabb>,
+}
+
+impl PyCollisionObject {
+    /// Computes the geometry's local box if asked, then the world box.
+    fn init(&self, py: Python<'_>, compute_local_aabb: bool) -> PyResult<()> {
+        if compute_local_aabb {
+            self.geometry.bind(py).call_method0("computeLocalAABB")?;
+        }
+        self.compute_aabb(py)
+    }
+}
+
+#[pymethods]
+impl PyCollisionObject {
+    /// `(geometry[, compute_local_aabb])`, `(geometry, tf[, compute_local_aabb])` or
+    /// `(geometry, R, T[, compute_local_aabb])`.
+    #[new]
+    #[pyo3(signature = (geometry, *args))]
+    fn new(
+        py: Python<'_>,
+        geometry: &Bound<'_, PyCollisionGeometry>,
+        args: &Bound<'_, PyTuple>,
+    ) -> PyResult<Self> {
+        let mut args: Vec<Bound<'_, PyAny>> = args.iter().collect();
+        let compute_local_aabb = match args.last().map(|a| a.cast::<PyBool>()) {
+            Some(Ok(flag)) => {
+                let flag = flag.is_true();
+                args.pop();
+                flag
+            }
+            _ => true,
+        };
+        let tf = match args.as_slice() {
+            [] => Transform3s::identity(),
+            [tf] => tf.cast::<PyTransform3s>()?.borrow().0,
+            [r, t] => Transform3s::new(mat3(r.extract()?), vec3(t.extract()?)),
+            _ => {
+                return Err(PyTypeError::new_err(format!(
+                    "no CollisionObject constructor takes these {} arguments",
+                    args.len() + 1
+                )));
+            }
+        };
+        let obj = Self {
+            geometry: geometry.clone().unbind(),
+            tf,
+            aabb: Py::new(py, PyAabb(Aabb::default()))?,
+        };
+        obj.init(py, compute_local_aabb)?;
+        Ok(obj)
+    }
+
+    #[pyo3(name = "getObjectType")]
+    fn get_object_type(&self, py: Python<'_>) -> PyResult<PyObjectType> {
+        let b = Borrowed::new(self.geometry.bind(py).as_any())?;
+        Ok(b.as_ref().geometry.object_type().into())
+    }
+
+    #[pyo3(name = "getNodeType")]
+    fn get_node_type(&self, py: Python<'_>) -> PyResult<PyNodeType> {
+        let b = Borrowed::new(self.geometry.bind(py).as_any())?;
+        Ok(b.as_ref().geometry.node_type().into())
+    }
+
+    #[pyo3(name = "computeAABB")]
+    fn compute_aabb(&self, py: Python<'_>) -> PyResult<()> {
+        let aabb_local = Borrowed::new(self.geometry.bind(py).as_any())?.aabb_local;
+        self.aabb.bind(py).borrow_mut().0 = compute_world_aabb(&aabb_local, &self.tf);
+        Ok(())
+    }
+
+    #[pyo3(name = "getAABB")]
+    fn get_aabb(&self, py: Python<'_>) -> Py<PyAabb> {
+        self.aabb.clone_ref(py)
+    }
+
+    // Returns numpy arrays, unlike the other bindings: callers do arithmetic on them.
+    #[pyo3(name = "getTranslation")]
+    fn get_translation<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        numpy_array(py, list3(self.tf.translation()))
+    }
+
+    #[pyo3(name = "setTranslation")]
+    fn set_translation(&mut self, t: [f64; 3]) {
+        self.tf.set_translation(vec3(t));
+    }
+
+    #[pyo3(name = "getRotation")]
+    fn get_rotation<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        numpy_array(py, rows3(self.tf.rotation()))
+    }
+
+    #[pyo3(name = "setRotation")]
+    fn set_rotation(&mut self, r: [[f64; 3]; 3]) {
+        self.tf.set_rotation(mat3(r));
+    }
+
+    #[pyo3(name = "getTransform")]
+    fn get_transform(&self) -> PyTransform3s {
+        PyTransform3s(self.tf)
+    }
+
+    #[pyo3(name = "setTransform")]
+    fn set_transform(&mut self, tf: &Bound<'_, PyTransform3s>) {
+        self.tf = tf.borrow().0;
+    }
+
+    #[pyo3(name = "isIdentityTransform")]
+    fn is_identity_transform(&self) -> bool {
+        self.tf.is_identity(DUMMY_PRECISION)
+    }
+
+    #[pyo3(name = "setIdentityTransform")]
+    fn set_identity_transform(&mut self) {
+        self.tf.set_identity();
+    }
+
+    #[pyo3(name = "setCollisionGeometry", signature = (geometry, compute_local_aabb = true))]
+    fn set_collision_geometry(
+        &mut self,
+        py: Python<'_>,
+        geometry: &Bound<'_, PyCollisionGeometry>,
+        compute_local_aabb: bool,
+    ) -> PyResult<()> {
+        if !geometry.is(&self.geometry) {
+            self.geometry = geometry.clone().unbind();
+            self.init(py, compute_local_aabb)?;
+        }
+        Ok(())
+    }
+
+    #[pyo3(name = "collisionGeometry")]
+    fn collision_geometry(&self, py: Python<'_>) -> Py<PyCollisionGeometry> {
+        self.geometry.clone_ref(py)
+    }
+}
+
 /// Adds the collision classes to the module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyGjkInitialGuess>()?;
@@ -625,5 +1029,10 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyCollisionResult>()?;
     m.add_class::<PyDistanceRequest>()?;
     m.add_class::<PyDistanceResult>()?;
+    m.add_class::<PyCollisionObject>()?;
+    m.add_class::<PyComputeCollision>()?;
+    m.add_class::<PyComputeDistance>()?;
+    m.add_function(wrap_pyfunction!(collide, m)?)?;
+    m.add_function(wrap_pyfunction!(distance, m)?)?;
     Ok(())
 }

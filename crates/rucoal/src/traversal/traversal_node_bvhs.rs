@@ -16,7 +16,8 @@ use crate::bv::rss::{self, Rss};
 use crate::bvh::{Bv, BvhModel, BvhModelType};
 use crate::collision::{
     CollisionRequest, CollisionRequestFlag, CollisionResult, Contact, DistanceRequest,
-    DistanceResult, update_distance_lower_bound_from_bv, update_distance_lower_bound_from_leaf,
+    DistanceResult, GeometryId, update_distance_lower_bound_from_bv,
+    update_distance_lower_bound_from_leaf,
 };
 use crate::math::{DUMMY_PRECISION, Matrix3s, Transform3s, Vec3s};
 use crate::narrowphase::distance::triangle_triangle::triangle_triangle_distance;
@@ -673,9 +674,13 @@ impl<BV: OrientedDistanceBv> TraversalNode for MeshDistanceTraversalNode<'_, BV,
         Ok(())
     }
 
-    /// Moves the nearest points from the frame of the first mesh to the world frame.
+    /// Moves the nearest points from the frame of the first mesh to the world frame if
+    /// they came from these meshes: written by this traversal, or recorded for them by an
+    /// earlier query into the same result.
     fn postprocess(&mut self) {
-        if self.request.enable_nearest_points && self.updated_result {
+        let from_models = self.result.o1 == Some(GeometryId::of(self.model1))
+            && self.result.o2 == Some(GeometryId::of(self.model2));
+        if self.request.enable_nearest_points && (self.updated_result || from_models) {
             let [p0, p1] = self.result.nearest_points;
             self.result.nearest_points = [self.tf1.transform(&p0), self.tf1.transform(&p1)];
         }
