@@ -1044,6 +1044,11 @@ fn bind(fc: &mut [SimplexFace], fa: usize, ea: usize, fb: usize, eb: usize) {
 /// Vertex and face storage of an EPA no longer used.
 type Storage = (Vec<SimplexV>, Vec<SimplexFace>);
 
+/// Largest face storage kept for reuse, that of 1024 iterations (about 0.4 MB with its
+/// vertices), so a single query with a huge iteration limit does not pin its storage to
+/// the thread.
+const SPARE_STORAGE_MAX_FACES: usize = 2 * 1024 + 4;
+
 thread_local! {
     /// Storage of the last EPA dropped on this thread. Every query builds its own solver,
     /// and filling fresh storage cost about as much as a short EPA run. A run overwrites
@@ -1084,7 +1089,7 @@ pub struct Epa {
 
 impl Drop for Epa {
     fn drop(&mut self) {
-        if self.fc_store.capacity() == 0 {
+        if self.fc_store.capacity() == 0 || self.fc_store.capacity() > SPARE_STORAGE_MAX_FACES {
             return;
         }
         let storage = (
@@ -1193,8 +1198,7 @@ impl Epa {
         self.storage_ready = true;
         if self.fc_store.capacity() == 0 && self.sv_store.capacity() == 0 {
             // Fails only while the thread exits, when fresh storage is allocated instead.
-            (self.sv_store, self.fc_store) =
-                SPARE_STORAGE.try_with(Cell::take).unwrap_or_default();
+            (self.sv_store, self.fc_store) = SPARE_STORAGE.try_with(Cell::take).unwrap_or_default();
         }
         self.sv_store
             .resize(self.get_num_max_vertices(), SimplexV::default());
@@ -1746,5 +1750,28 @@ mod tests {
             box_penetration_depth(64);
         });
         assert!(thread.join().is_ok());
+    }
+
+    #[test]
+    fn epa_keeps_only_bounded_storage_for_reuse() {
+        let spare_faces = || {
+            SPARE_STORAGE.with(|spare| {
+                let storage = spare.take();
+                let faces = storage.1.capacity();
+                spare.set(storage);
+                faces
+            })
+        };
+        let depth = box_penetration_depth(64);
+        assert_eq!(spare_faces(), 2 * 64 + 4);
+        assert_eq!(box_penetration_depth(100_000), depth);
+        assert_eq!(spare_faces(), 0);
+        let largest = (SPARE_STORAGE_MAX_FACES - 4) / 2;
+        assert_eq!(box_penetration_depth(largest), depth);
+        assert_eq!(spare_faces(), SPARE_STORAGE_MAX_FACES);
+        assert_eq!(box_penetration_depth(largest + 1), depth);
+        assert_eq!(spare_faces(), 0);
+        assert_eq!(box_penetration_depth(64), depth);
+        assert_eq!(spare_faces(), 2 * 64 + 4);
     }
 }
