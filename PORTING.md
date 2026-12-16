@@ -149,3 +149,19 @@ Layout set up in M0, so tracks add or fill files and rarely touch shared ones.
 | M2 | 5-7 weeks total | 3 weeks |
 | M3 | 3-4 weeks total | 2 weeks |
 | M4 | 4-6 weeks total | 3 weeks |
+
+## Releasing
+`.github/workflows/release.yaml` builds abi3 wheels (manylinux and musllinux x86_64/aarch64, macOS x86_64/arm64, Windows x86_64/arm64), the sdist and the crate.
+A `v*` tag publishes to PyPI and crates.io and creates a GitHub release with SHA256SUMS and build provenance.
+`workflow_dispatch` and pull requests touching packaging files build everything and publish nothing.
+1. Bump `version` in `[workspace.package]` of `Cargo.toml` and run `cargo update -w` so `Cargo.lock` follows.
+2. Merge that to `main`.
+3. Tag the merge commit: `git tag -a vX.Y.Z -m vX.Y.Z`.
+4. Push the tag: `git push origin vX.Y.Z`.
+5. The job checks that the tag equals the workspace version before anything is published.
+
+One-time setup:
+- GitHub: create the environment `release` (Settings, Environments), with deployment tags limited to `v*`; optionally require a reviewer.
+- PyPI: on project `rucoal`, Publishing, add a GitHub trusted publisher: owner `hubernikus`, repository `rucoal`, workflow `release.yaml`, environment `release`.
+- crates.io: on crate `rucoal`, Settings, Trusted Publishing, add GitHub: owner `hubernikus`, repository `rucoal`, workflow `release.yaml`, environment `release`.
+- No tokens are stored; both registries accept the short-lived OIDC credentials of that job.
