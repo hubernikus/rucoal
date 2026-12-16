@@ -1,7 +1,8 @@
 //! Collision query between two geometries, dispatched on their types.
 //!
 //! Every pair of shapes collides; a mesh collides with any shape but a triangle and with a
-//! mesh of the same volume type. A shape and a mesh are queried mesh first and the result
+//! mesh of the same volume type; a height field collides with any shape but a triangle. A
+//! shape and a mesh or height field are queried mesh or height field first and the result
 //! turned back to the caller's order.
 
 use std::time::Instant;
@@ -12,11 +13,13 @@ use super::collision_object::{
 };
 use crate::Error;
 use crate::bvh::BvhModel;
-use crate::math::Transform3s;
+use crate::hfield::{HeightField, HeightFieldBv};
+use crate::math::{Transform3s, Vec3s};
 use crate::narrowphase::gjk_solver::GjkSolver;
 use crate::shape::geometric_shapes_utility::ComputeBv;
 use crate::shape::{Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Halfspace, Plane, Sphere};
 use crate::traversal::shape_shape_func::shape_shape_collide;
+use crate::traversal::traversal_node_hfield_shape::height_field_shape_collide;
 use crate::traversal::{AnyShapeRef, MeshQueries};
 
 /// Whether a shape `o1` meets a mesh or height field `o2`, so the query runs with the
@@ -56,10 +59,14 @@ pub(crate) const fn is_shape(n: NodeType) -> bool {
     )
 }
 
+pub(crate) const fn is_hfield(n: NodeType) -> bool {
+    matches!(n, NodeType::HfAabb | NodeType::HfObbrss)
+}
+
 /// Whether a collision query exists from node type `n1` to `n2`, in that order.
 fn collision_supported(n1: NodeType, n2: NodeType) -> bool {
     (is_shape(n1) && is_shape(n2))
-        || (is_bv(n1) && is_shape(n2) && !matches!(n2, NodeType::GeomTriangle))
+        || ((is_bv(n1) || is_hfield(n1)) && is_shape(n2) && !matches!(n2, NodeType::GeomTriangle))
         || (is_bv(n1) && n1 == n2)
 }
 
@@ -128,6 +135,60 @@ where
     })
 }
 
+/// Collision of a height field and any shape but a triangle; `None` for a triangle.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the collision query arguments plus the solver and the shape's box centre"
+)]
+fn hfield_shape<BV: HeightFieldBv>(
+    model: &HeightField<BV>,
+    tf1: &Transform3s,
+    shape: AnyShapeRef<'_>,
+    shape_aabb_center: Option<Vec3s>,
+    tf2: &Transform3s,
+    solver: &mut GjkSolver,
+    request: &CollisionRequest,
+    result: &mut CollisionResult,
+) -> Option<Result<usize, Error>>
+where
+    Box: ComputeBv<BV>,
+    Sphere: ComputeBv<BV>,
+    Ellipsoid: ComputeBv<BV>,
+    Capsule: ComputeBv<BV>,
+    Cone: ComputeBv<BV>,
+    Cylinder: ComputeBv<BV>,
+    ConvexBase: ComputeBv<BV>,
+    Halfspace: ComputeBv<BV>,
+    Plane: ComputeBv<BV>,
+{
+    macro_rules! go {
+        ($s:expr) => {
+            height_field_shape_collide(
+                model,
+                tf1,
+                $s,
+                shape_aabb_center,
+                tf2,
+                solver,
+                request,
+                result,
+            )
+        };
+    }
+    Some(match shape {
+        AnyShapeRef::Box(s) => go!(s),
+        AnyShapeRef::Sphere(s) => go!(s),
+        AnyShapeRef::Ellipsoid(s) => go!(s),
+        AnyShapeRef::Capsule(s) => go!(s),
+        AnyShapeRef::Cone(s) => go!(s),
+        AnyShapeRef::Cylinder(s) => go!(s),
+        AnyShapeRef::Convex(s) => go!(s),
+        AnyShapeRef::Halfspace(s) => go!(s),
+        AnyShapeRef::Plane(s) => go!(s),
+        AnyShapeRef::Triangle(_) => return None,
+    })
+}
+
 /// Collision of `o1` and `o2` in this order; contacts it adds record both geometries.
 fn dispatch(
     o1: CollisionGeometryRef<'_>,
@@ -158,6 +219,14 @@ fn dispatch(
         (G::Kdop16(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
         (G::Kdop18(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
         (G::Kdop24(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
+        (G::HfAabb(h), G::Shape(s)) => {
+            let c = o2.computed_aabb_center();
+            hfield_shape(h, tf1, s, c, tf2, solver, request, result)
+        }
+        (G::HfObbrss(h), G::Shape(s)) => {
+            let c = o2.computed_aabb_center();
+            hfield_shape(h, tf1, s, c, tf2, solver, request, result)
+        }
         (G::Aabb(m1), G::Aabb(m2)) => {
             Some(MeshQueries::mesh_collide(m1, tf1, m2, tf2, request, result))
         }

@@ -6,6 +6,7 @@ pub mod broadphase;
 pub mod bv;
 pub mod bvh;
 pub mod collision;
+pub mod hfield;
 pub mod math;
 pub mod mesh_loader;
 pub mod narrowphase;

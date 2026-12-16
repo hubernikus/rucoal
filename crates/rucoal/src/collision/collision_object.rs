@@ -9,6 +9,7 @@ use crate::bv::obb::Obb;
 use crate::bv::obbrss::Obbrss;
 use crate::bv::rss::Rss;
 use crate::bvh::{AnyBvhModel, BvhModel};
+use crate::hfield::HeightField;
 use crate::math::{DUMMY_PRECISION, Matrix3s, Transform3s, Vec3s};
 use crate::shape::geometric_shapes_utility::ComputeBv;
 use crate::shape::{
@@ -240,7 +241,7 @@ fn local_aabb<S: Shape + ComputeBv<Aabb>>(
     Ok((shape.compute_bv(tf)?, shape.base().swept_sphere_radius()))
 }
 
-/// Reference to any geometry a query takes: a shape or a triangle mesh.
+/// Reference to any geometry a query takes: a shape, a triangle mesh or a height field.
 #[derive(Clone, Copy, Debug)]
 pub enum AnyGeometryRef<'a> {
     /// Shape.
@@ -261,11 +262,16 @@ pub enum AnyGeometryRef<'a> {
     Kdop18(&'a BvhModel<Kdop<18>>),
     /// Mesh with 24-DOPs.
     Kdop24(&'a BvhModel<Kdop<24>>),
+    /// Height field with axis-aligned boxes.
+    HfAabb(&'a HeightField<Aabb>),
+    /// Height field with oriented boxes and swept rectangles.
+    HfObbrss(&'a HeightField<Obbrss>),
 }
 
-/// Evaluates `$e` with `$m` bound to the model of a mesh variant of `$g`, else `$shape`.
+/// Evaluates `$e` with `$m` bound to the model of a mesh variant of `$g`, `$hf` with `$h`
+/// bound to a height field, else `$shape`.
 macro_rules! with_mesh {
-    ($g:expr, $s:ident => $shape:expr, $m:ident => $e:expr) => {
+    ($g:expr, $s:ident => $shape:expr, $m:ident => $e:expr, $h:ident => $hf:expr) => {
         match $g {
             AnyGeometryRef::Shape($s) => $shape,
             AnyGeometryRef::Aabb($m) => $e,
@@ -276,6 +282,8 @@ macro_rules! with_mesh {
             AnyGeometryRef::Kdop16($m) => $e,
             AnyGeometryRef::Kdop18($m) => $e,
             AnyGeometryRef::Kdop24($m) => $e,
+            AnyGeometryRef::HfAabb($h) => $hf,
+            AnyGeometryRef::HfObbrss($h) => $hf,
         }
     };
 }
@@ -300,13 +308,13 @@ impl AnyGeometryRef<'_> {
     /// Object type tag.
     #[must_use]
     pub fn object_type(self) -> ObjectType {
-        with_mesh!(self, s => as_shape(s).object_type(), m => m.base.object_type())
+        with_mesh!(self, s => as_shape(s).object_type(), m => m.base.object_type(), h => h.object_type())
     }
 
     /// Node type tag.
     #[must_use]
     pub fn node_type(self) -> NodeType {
-        with_mesh!(self, s => as_shape(s).node_type(), m => m.node_type())
+        with_mesh!(self, s => as_shape(s).node_type(), m => m.node_type(), h => h.node_type())
     }
 
     /// Identity of the geometry.
@@ -324,14 +332,14 @@ impl AnyGeometryRef<'_> {
             AnyShapeRef::Halfspace(s) => GeometryId::of(s),
             AnyShapeRef::Plane(s) => GeometryId::of(s),
         };
-        with_mesh!(self, s => shape_id(s), m => GeometryId::of(m))
+        with_mesh!(self, s => shape_id(s), m => GeometryId::of(m), h => GeometryId::of(h))
     }
 
-    /// Local bounding box of a mesh, as last computed; `None` for a shape, whose box is
-    /// kept in its [`CollisionGeometry`].
+    /// Local bounding box of a mesh or height field, as last computed; `None` for a
+    /// shape, whose box is kept in its [`CollisionGeometry`].
     #[must_use]
     pub fn mesh_aabb_local(self) -> Option<Aabb> {
-        with_mesh!(self, _s => None, m => Some(m.base.aabb_local))
+        with_mesh!(self, _s => None, m => Some(m.base.aabb_local), h => Some(h.base.aabb_local))
     }
 }
 
@@ -379,6 +387,24 @@ any_geometry_ref_from!(
     meshes: Aabb => Aabb, Obb => Obb, Rss => Rss, Kios => Kios, Obbrss => Obbrss,
         Kdop<16> => Kdop16, Kdop<18> => Kdop18, Kdop<24> => Kdop24
 );
+
+macro_rules! any_geometry_ref_from_hfield {
+    ($($bv:ty => $variant:ident),*) => {$(
+        impl<'a> From<&'a HeightField<$bv>> for AnyGeometryRef<'a> {
+            fn from(h: &'a HeightField<$bv>) -> Self {
+                Self::$variant(h)
+            }
+        }
+
+        impl<'a> From<&'a HeightField<$bv>> for CollisionGeometryRef<'a> {
+            fn from(h: &'a HeightField<$bv>) -> Self {
+                AnyGeometryRef::from(h).into()
+            }
+        }
+    )*};
+}
+
+any_geometry_ref_from_hfield!(Aabb => HfAabb, Obbrss => HfObbrss);
 
 impl<'a> From<&'a AnyBvhModel> for AnyGeometryRef<'a> {
     fn from(m: &'a AnyBvhModel) -> Self {
@@ -429,7 +455,8 @@ impl<'a> CollisionGeometryRef<'a> {
 }
 
 impl<'a> From<AnyGeometryRef<'a>> for CollisionGeometryRef<'a> {
-    /// A mesh with its local box, or a shape whose local box was never computed.
+    /// A mesh or height field with its local box, or a shape whose local box was never
+    /// computed.
     fn from(geometry: AnyGeometryRef<'a>) -> Self {
         Self {
             geometry,
