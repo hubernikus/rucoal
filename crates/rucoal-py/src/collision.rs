@@ -29,7 +29,7 @@ use crate::shape::{
     PyBox, PyCapsule, PyCollisionGeometry, PyCone, PyConvexBase, PyCylinder, PyEllipsoid,
     PyHalfspace, PyNodeType, PyObjectType, PyPlane, PySphere, PyTriangleP,
 };
-use crate::{deprecated, no_overload, not_instantiable, py_error};
+use crate::{IntBool, deprecated, no_overload, not_instantiable, py_error};
 
 py_enum!(PyGjkInitialGuess = GjkInitialGuess, "GJKInitialGuess" {
     DefaultGuess = "DefaultGuess",
@@ -54,24 +54,61 @@ py_enum!(PyGjkConvergenceCriterionType = GjkConvergenceCriterionType, "GJKConver
     Absolute = "Absolute",
 });
 
-/// Python `CollisionRequestFlag`.
+/// Python `CollisionRequestFlag`: a bit set, so it holds any integer, named or not.
 #[pyclass(
     name = "CollisionRequestFlag",
     module = "rucoal",
-    eq,
-    eq_int,
     frozen,
     from_py_object
 )]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PyCollisionRequestFlag {
-    #[pyo3(name = "CONTACT")]
-    Contact = 0x00001,
-    #[pyo3(name = "DISTANCE_LOWER_BOUND")]
-    DistanceLowerBound = 0x00002,
-    #[pyo3(name = "NO_REQUEST")]
-    NoRequest = 0x01000,
+#[derive(Clone, Copy)]
+pub(crate) struct PyCollisionRequestFlag(i32);
+
+/// Names and values of the named `CollisionRequestFlag`s.
+const REQUEST_FLAGS: [(&str, i32); 3] = [
+    ("CONTACT", CollisionRequestFlag::CONTACT.0),
+    (
+        "DISTANCE_LOWER_BOUND",
+        CollisionRequestFlag::DISTANCE_LOWER_BOUND.0,
+    ),
+    ("NO_REQUEST", CollisionRequestFlag::NO_REQUEST.0),
+];
+
+impl PyCollisionRequestFlag {
+    const fn value(self) -> i32 {
+        self.0
+    }
+
+    fn name_of(self) -> Option<&'static str> {
+        REQUEST_FLAGS.iter().find(|f| f.1 == self.0).map(|f| f.0)
+    }
 }
+
+int_enum_methods!(PyCollisionRequestFlag, "CollisionRequestFlag" {
+    #[new]
+    #[pyo3(signature = (value = 0))]
+    const fn new(value: i32) -> Self {
+        Self(value)
+    }
+
+    #[classattr]
+    #[pyo3(name = "CONTACT")]
+    const fn contact() -> Self {
+        Self(REQUEST_FLAGS[0].1)
+    }
+
+    #[classattr]
+    #[pyo3(name = "DISTANCE_LOWER_BOUND")]
+    const fn distance_lower_bound() -> Self {
+        Self(REQUEST_FLAGS[1].1)
+    }
+
+    #[classattr]
+    #[pyo3(name = "NO_REQUEST")]
+    const fn no_request() -> Self {
+        Self(REQUEST_FLAGS[2].1)
+    }
+});
 
 /// Python `CPUTimes`; read-only except for `clear`.
 #[pyclass(name = "CPUTimes", module = "rucoal")]
@@ -306,9 +343,9 @@ macro_rules! query_request_class {
             }
 
             #[setter]
-            fn set_enable_cached_gjk_guess(&mut self, py: Python<'_>, v: bool) -> PyResult<()> {
+            fn set_enable_cached_gjk_guess(&mut self, py: Python<'_>, v: IntBool) -> PyResult<()> {
                 deprecated(py, ENABLE_CACHED_GJK_GUESS_DEPRECATED)?;
-                self.0.query.enable_cached_gjk_guess = v;
+                self.0.query.enable_cached_gjk_guess = v.0;
                 Ok(())
             }
 
@@ -358,8 +395,8 @@ macro_rules! query_request_class {
             }
 
             #[setter]
-            const fn set_enable_timings(&mut self, v: bool) {
-                self.0.query.enable_timings = v;
+            const fn set_enable_timings(&mut self, v: IntBool) {
+                self.0.query.enable_timings = v.0;
             }
 
             /// Takes the cached guesses of a `CollisionResult` or `DistanceResult`.
@@ -436,7 +473,7 @@ query_request_class!(PyCollisionRequest = CollisionRequest, "CollisionRequest", 
             2 => {
                 let flag: PyCollisionRequestFlag = args.get_item(0)?.extract()?;
                 CollisionRequest::with_flag(
-                    CollisionRequestFlag(flag as i32),
+                    CollisionRequestFlag(flag.0),
                     args.get_item(1)?.extract()?,
                 )
             }
@@ -460,8 +497,8 @@ query_request_class!(PyCollisionRequest = CollisionRequest, "CollisionRequest", 
     }
 
     #[setter]
-    const fn set_enable_contact(&mut self, v: bool) {
-        self.0.enable_contact = v;
+    const fn set_enable_contact(&mut self, v: IntBool) {
+        self.0.enable_contact = v.0;
     }
 
     #[getter]
@@ -471,9 +508,9 @@ query_request_class!(PyCollisionRequest = CollisionRequest, "CollisionRequest", 
     }
 
     #[setter]
-    fn set_enable_distance_lower_bound(&mut self, py: Python<'_>, v: bool) -> PyResult<()> {
+    fn set_enable_distance_lower_bound(&mut self, py: Python<'_>, v: IntBool) -> PyResult<()> {
         deprecated(py, ENABLE_DISTANCE_LOWER_BOUND_DEPRECATED)?;
-        self.0.enable_distance_lower_bound = v;
+        self.0.enable_distance_lower_bound = v.0;
         Ok(())
     }
 
@@ -514,10 +551,10 @@ query_request_class!(PyDistanceRequest = DistanceRequest, "DistanceRequest", {
     /// so `rel_err` sets `enable_signed_distance` and `abs_err` sets `rel_err`.
     /// Kept for API compatibility.
     #[new]
-    #[pyo3(signature = (enable_nearest_points = true, rel_err = None, abs_err = None))]
-    fn new(enable_nearest_points: bool, rel_err: Option<f64>, abs_err: Option<f64>) -> Self {
+    #[pyo3(signature = (enable_nearest_points = IntBool(true), rel_err = None, abs_err = None))]
+    fn new(enable_nearest_points: IntBool, rel_err: Option<f64>, abs_err: Option<f64>) -> Self {
         Self(DistanceRequest::new(
-            enable_nearest_points,
+            enable_nearest_points.0,
             rel_err.is_none_or(|x| x != 0.0),
             abs_err.unwrap_or(0.0),
             0.0,
@@ -531,9 +568,9 @@ query_request_class!(PyDistanceRequest = DistanceRequest, "DistanceRequest", {
     }
 
     #[setter]
-    fn set_enable_nearest_points(&mut self, py: Python<'_>, v: bool) -> PyResult<()> {
+    fn set_enable_nearest_points(&mut self, py: Python<'_>, v: IntBool) -> PyResult<()> {
         deprecated(py, ENABLE_NEAREST_POINTS_DEPRECATED)?;
-        self.0.enable_nearest_points = v;
+        self.0.enable_nearest_points = v.0;
         Ok(())
     }
 
@@ -543,8 +580,8 @@ query_request_class!(PyDistanceRequest = DistanceRequest, "DistanceRequest", {
     }
 
     #[setter]
-    const fn set_enable_signed_distance(&mut self, v: bool) {
-        self.0.enable_signed_distance = v;
+    const fn set_enable_signed_distance(&mut self, v: IntBool) {
+        self.0.enable_signed_distance = v.0;
     }
 
     #[getter]
@@ -1204,12 +1241,10 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyGjkConvergenceCriterionType>()?;
     m.add_class::<PyCollisionRequestFlag>()?;
     // The enum values are also module attributes, kept for API compatibility.
-    m.add("CONTACT", PyCollisionRequestFlag::Contact)?;
-    m.add(
-        "DISTANCE_LOWER_BOUND",
-        PyCollisionRequestFlag::DistanceLowerBound,
-    )?;
-    m.add("NO_REQUEST", PyCollisionRequestFlag::NoRequest)?;
+    let flags = m.getattr("CollisionRequestFlag")?;
+    for (name, _) in REQUEST_FLAGS {
+        m.add(name, flags.getattr(name)?)?;
+    }
     m.add_class::<PyCpuTimes>()?;
     m.add_class::<PyContact>()?;
     m.add_class::<PyCollisionRequest>()?;

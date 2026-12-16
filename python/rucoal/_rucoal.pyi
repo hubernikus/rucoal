@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from os import PathLike
-from typing import ClassVar, Self, final, overload, type_check_only
+from typing import ClassVar, Self, SupportsIndex, final, overload, type_check_only
 
 import numpy as np
 from numpy.typing import NDArray
@@ -10,6 +10,64 @@ from typing_extensions import deprecated
 
 type Vec3 = Sequence[float]
 type Mat3 = Sequence[Sequence[float]]
+# A bool argument; integers, enums and None (false) are taken too.
+type _Bool = int | _IntEnum | None
+
+# Methods every enum has; not a runtime class. Members act as the integer they stand for:
+# operators give plain integers.
+@type_check_only
+class _IntEnum:
+    names: ClassVar[dict[str, _IntEnum]]
+    values: ClassVar[dict[int, _IntEnum]]
+    def __init__(self, value: SupportsIndex = 0) -> None: ...
+    @property
+    def name(self) -> str: ...
+    def __int__(self) -> int: ...
+    def __index__(self) -> int: ...
+    def __float__(self) -> float: ...
+    def __trunc__(self) -> int: ...
+    def __round__(self, ndigits: SupportsIndex | None = None) -> int: ...
+    def __bool__(self) -> bool: ...
+    def __hash__(self) -> int: ...
+    def __eq__(self, other: object) -> bool: ...
+    def __ne__(self, other: object) -> bool: ...
+    def __lt__(self, other: SupportsIndex | float) -> bool: ...
+    def __le__(self, other: SupportsIndex | float) -> bool: ...
+    def __gt__(self, other: SupportsIndex | float) -> bool: ...
+    def __ge__(self, other: SupportsIndex | float) -> bool: ...
+    def __format__(self, spec: str) -> str: ...
+    def __neg__(self) -> int: ...
+    def __pos__(self) -> int: ...
+    def __abs__(self) -> int: ...
+    def __invert__(self) -> int: ...
+    def __add__(self, other: SupportsIndex) -> int: ...
+    def __radd__(self, other: SupportsIndex) -> int: ...
+    def __sub__(self, other: SupportsIndex) -> int: ...
+    def __rsub__(self, other: SupportsIndex) -> int: ...
+    def __mul__(self, other: SupportsIndex) -> int: ...
+    def __rmul__(self, other: SupportsIndex) -> int: ...
+    def __truediv__(self, other: SupportsIndex) -> float: ...
+    def __rtruediv__(self, other: SupportsIndex) -> float: ...
+    def __floordiv__(self, other: SupportsIndex) -> int: ...
+    def __rfloordiv__(self, other: SupportsIndex) -> int: ...
+    def __mod__(self, other: SupportsIndex) -> int: ...
+    def __rmod__(self, other: SupportsIndex) -> int: ...
+    def __divmod__(self, other: SupportsIndex) -> tuple[int, int]: ...
+    def __rdivmod__(self, other: SupportsIndex) -> tuple[int, int]: ...
+    def __pow__(self, other: SupportsIndex, modulo: SupportsIndex | None = None) -> int | float: ...
+    def __rpow__(
+        self, other: SupportsIndex, modulo: SupportsIndex | None = None
+    ) -> int | float: ...
+    def __lshift__(self, other: SupportsIndex) -> int: ...
+    def __rlshift__(self, other: SupportsIndex) -> int: ...
+    def __rshift__(self, other: SupportsIndex) -> int: ...
+    def __rrshift__(self, other: SupportsIndex) -> int: ...
+    def __and__(self, other: SupportsIndex) -> int: ...
+    def __rand__(self, other: SupportsIndex) -> int: ...
+    def __xor__(self, other: SupportsIndex) -> int: ...
+    def __rxor__(self, other: SupportsIndex) -> int: ...
+    def __or__(self, other: SupportsIndex) -> int: ...
+    def __ror__(self, other: SupportsIndex) -> int: ...
 
 # ---------------------------------------------------------------- math.rs
 
@@ -44,16 +102,15 @@ class Triangle:
 # ---------------------------------------------------------------- shape.rs
 
 @final
-class OBJECT_TYPE:
+class OBJECT_TYPE(_IntEnum):
     OT_UNKNOWN: ClassVar[OBJECT_TYPE]
     OT_BVH: ClassVar[OBJECT_TYPE]
     OT_GEOM: ClassVar[OBJECT_TYPE]
     OT_OCTREE: ClassVar[OBJECT_TYPE]
     OT_HFIELD: ClassVar[OBJECT_TYPE]
-    def __int__(self) -> int: ...
 
 @final
-class NODE_TYPE:
+class NODE_TYPE(_IntEnum):
     BV_UNKNOWN: ClassVar[NODE_TYPE]
     BV_AABB: ClassVar[NODE_TYPE]
     BV_OBB: ClassVar[NODE_TYPE]
@@ -76,7 +133,6 @@ class NODE_TYPE:
     GEOM_ELLIPSOID: ClassVar[NODE_TYPE]
     HF_AABB: ClassVar[NODE_TYPE]
     HF_OBBRSS: ClassVar[NODE_TYPE]
-    def __int__(self) -> int: ...
 
 # Base of every geometry class; not constructible.
 class CollisionGeometry:
@@ -188,38 +244,33 @@ class Convex(ConvexBase):
 # ---------------------------------------------------------------- collision.rs
 
 @final
-class GJKInitialGuess:
+class GJKInitialGuess(_IntEnum):
     DefaultGuess: ClassVar[GJKInitialGuess]
     CachedGuess: ClassVar[GJKInitialGuess]
     BoundingVolumeGuess: ClassVar[GJKInitialGuess]
-    def __int__(self) -> int: ...
 
 @final
-class GJKVariant:
+class GJKVariant(_IntEnum):
     DefaultGJK: ClassVar[GJKVariant]
     PolyakAcceleration: ClassVar[GJKVariant]
     NesterovAcceleration: ClassVar[GJKVariant]
-    def __int__(self) -> int: ...
 
 @final
-class GJKConvergenceCriterion:
+class GJKConvergenceCriterion(_IntEnum):
     Default: ClassVar[GJKConvergenceCriterion]
     DualityGap: ClassVar[GJKConvergenceCriterion]
     Hybrid: ClassVar[GJKConvergenceCriterion]
-    def __int__(self) -> int: ...
 
 @final
-class GJKConvergenceCriterionType:
+class GJKConvergenceCriterionType(_IntEnum):
     Relative: ClassVar[GJKConvergenceCriterionType]
     Absolute: ClassVar[GJKConvergenceCriterionType]
-    def __int__(self) -> int: ...
 
 @final
-class CollisionRequestFlag:
+class CollisionRequestFlag(_IntEnum):
     CONTACT: ClassVar[CollisionRequestFlag]
     DISTANCE_LOWER_BOUND: ClassVar[CollisionRequestFlag]
     NO_REQUEST: ClassVar[CollisionRequestFlag]
-    def __int__(self) -> int: ...
 
 CONTACT: CollisionRequestFlag
 DISTANCE_LOWER_BOUND: CollisionRequestFlag
@@ -274,12 +325,18 @@ class _QueryRequest:
     gjk_convergence_criterion: GJKConvergenceCriterion
     gjk_convergence_criterion_type: GJKConvergenceCriterionType
     gjk_initial_guess: GJKInitialGuess
-    enable_cached_gjk_guess: bool
+    @property
+    def enable_cached_gjk_guess(self) -> bool: ...
+    @enable_cached_gjk_guess.setter
+    def enable_cached_gjk_guess(self, v: _Bool) -> None: ...
     cached_gjk_guess: list[float]
     cached_support_func_guess: list[int]
     epa_max_iterations: int
     epa_tolerance: float
-    enable_timings: bool
+    @property
+    def enable_timings(self) -> bool: ...
+    @enable_timings.setter
+    def enable_timings(self, v: _Bool) -> None: ...
     def updateGuess(self, result: CollisionResult | DistanceResult) -> None: ...
 
 # Attributes of the QueryResult base; not a runtime class.
@@ -291,8 +348,14 @@ class _QueryResult:
 
 class CollisionRequest(_QueryRequest):
     num_max_contacts: int
-    enable_contact: bool
-    enable_distance_lower_bound: bool
+    @property
+    def enable_contact(self) -> bool: ...
+    @enable_contact.setter
+    def enable_contact(self, v: _Bool) -> None: ...
+    @property
+    def enable_distance_lower_bound(self) -> bool: ...
+    @enable_distance_lower_bound.setter
+    def enable_distance_lower_bound(self, v: _Bool) -> None: ...
     security_margin: float
     break_distance: float
     distance_upper_bound: float
@@ -309,14 +372,20 @@ class CollisionResult(_QueryResult):
     def clear(self) -> None: ...
 
 class DistanceRequest(_QueryRequest):
-    enable_nearest_points: bool
-    enable_signed_distance: bool
+    @property
+    def enable_nearest_points(self) -> bool: ...
+    @enable_nearest_points.setter
+    def enable_nearest_points(self, v: _Bool) -> None: ...
+    @property
+    def enable_signed_distance(self) -> bool: ...
+    @enable_signed_distance.setter
+    def enable_signed_distance(self, v: _Bool) -> None: ...
     rel_err: float
     abs_err: float
     # Kept for API compatibility: rel_err sets enable_signed_distance, abs_err sets rel_err.
     def __init__(
         self,
-        enable_nearest_points: bool = True,
+        enable_nearest_points: _Bool = True,
         rel_err: float | None = None,
         abs_err: float | None = None,
     ) -> None: ...
@@ -432,14 +501,13 @@ def rotate(aabb: AABB, R: Mat3) -> AABB: ...  # noqa: N803 -- keyword name of th
 # ---------------------------------------------------------------- gjk.rs
 
 @final
-class GJKStatus:
+class GJKStatus(_IntEnum):
     DidNotRun: ClassVar[GJKStatus]
     Failed: ClassVar[GJKStatus]
     NoCollisionEarlyStopped: ClassVar[GJKStatus]
     NoCollision: ClassVar[GJKStatus]
     CollisionWithPenetrationInformation: ClassVar[GJKStatus]
     Collision: ClassVar[GJKStatus]
-    def __int__(self) -> int: ...
 
 class MinkowskiDiff:
     swept_sphere_radius: list[float]
@@ -485,21 +553,19 @@ class GJK:
 # ---------------------------------------------------------------- bvh.rs
 
 @final
-class BVHModelType:
+class BVHModelType(_IntEnum):
     BVH_MODEL_UNKNOWN: ClassVar[BVHModelType]
     BVH_MODEL_TRIANGLES: ClassVar[BVHModelType]
     BVH_MODEL_POINTCLOUD: ClassVar[BVHModelType]
-    def __int__(self) -> int: ...
 
 @final
-class BVHBuildState:
+class BVHBuildState(_IntEnum):
     BVH_BUILD_STATE_EMPTY: ClassVar[BVHBuildState]
     BVH_BUILD_STATE_BEGUN: ClassVar[BVHBuildState]
     BVH_BUILD_STATE_PROCESSED: ClassVar[BVHBuildState]
     BVH_BUILD_STATE_UPDATE_BEGUN: ClassVar[BVHBuildState]
     BVH_BUILD_STATE_UPDATED: ClassVar[BVHBuildState]
     BVH_BUILD_STATE_REPLACE_BEGUN: ClassVar[BVHBuildState]
-    def __int__(self) -> int: ...
 
 # Base of the BVH model classes; not constructible.
 # Build steps return 0 on success or a negative error code.
@@ -740,10 +806,9 @@ def makeOctree(point_cloud: Sequence[Vec3], resolution: float) -> OcTree: ...
 # ---------------------------------------------------------------- contact_patch.rs
 
 @final
-class ContactPatchDirection:
+class ContactPatchDirection(_IntEnum):
     DEFAULT: ClassVar[ContactPatchDirection]
     INVERTED: ClassVar[ContactPatchDirection]
-    def __int__(self) -> int: ...
 
 DEFAULT: ContactPatchDirection
 INVERTED: ContactPatchDirection
