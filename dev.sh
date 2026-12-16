@@ -2,6 +2,7 @@
 # Run a command in the rucoal dev container (a shell when no command is given).
 # CARGO_BUILD_JOBS defaults to the cores divided by the running rucoal containers + 1,
 # so parallel worktrees share the machine instead of each using every core.
+# RUCOAL_PORT=<n> publishes the container's port 8000 (make docs-serve) on host port n.
 # RUCOAL_SKIP_IMAGE_BUILD=1 uses the existing rucoal-dev image as is (CI loads it from its cache).
 set -euo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
@@ -14,7 +15,9 @@ if [ -z "${CARGO_BUILD_JOBS:-}" ]; then
 fi
 tty=()
 [ -t 0 ] && [ -t 1 ] && tty=(-it)
-exec docker run --rm "${tty[@]}" \
+ports=()
+[ -n "${RUCOAL_PORT:-}" ] && ports=(-p "$RUCOAL_PORT:8000")
+exec docker run --rm "${tty[@]}" "${ports[@]}" \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
     -e PYTHON="${PYTHON:-1}" \
