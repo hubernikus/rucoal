@@ -316,14 +316,15 @@ impl PyComputeContactPatch {
         result: &Bound<'_, PyContactPatchResult>,
     ) -> PyResult<()> {
         self.with_query(py, |query| {
-            query.call(
+            query.try_call(
                 &tf1.borrow().0,
                 &tf2.borrow().0,
                 &collision_result.borrow().0,
                 &request.borrow().0,
                 &mut result.borrow_mut().0,
-            );
-        })
+            )
+        })?
+        .map_err(py_error)
     }
 }
 

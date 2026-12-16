@@ -10,6 +10,8 @@ pub mod hfield;
 pub mod math;
 pub mod mesh_loader;
 pub mod narrowphase;
+pub mod octomap;
+pub mod octree;
 pub mod shape;
 pub mod traversal;
 
