@@ -1774,4 +1774,36 @@ mod tests {
         assert_eq!(box_penetration_depth(64), depth);
         assert_eq!(spare_faces(), 2 * 64 + 4);
     }
+
+    #[test]
+    fn take_face_matches_prefilled_stock_in_any_sequence() {
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            usize::try_from(seed % u64::try_from(n).unwrap_or(1)).unwrap_or(0)
+        };
+        for max_iterations in [0, 1, 5, 20] {
+            let mut epa = Epa::new(max_iterations, 1e-6);
+            for _ in 0..3 {
+                epa.reset(max_iterations, 1e-6);
+                epa.prepare_storage();
+                // Every face linked up front, lowest on top, returned faces pushed on top.
+                let mut stock: Vec<usize> = (0..epa.get_num_max_faces()).rev().collect();
+                let mut taken = Vec::new();
+                for _ in 0..200 {
+                    if taken.is_empty() || next(3) > 0 {
+                        let face = epa.take_face();
+                        assert_eq!(face, stock.pop());
+                        taken.extend(face);
+                    } else {
+                        let face = taken.swap_remove(next(taken.len()));
+                        epa.stock.append(&mut epa.fc_store, face);
+                        stock.push(face);
+                    }
+                }
+            }
+        }
+    }
 }
