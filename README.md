@@ -156,5 +156,5 @@ and through the Python bindings (`bench/compare.py`).
 
 ## License
 
-BSD-3-Clause, see [LICENSE](LICENSE).
-Third-party notices are in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
+BSD-3-Clause, see [LICENSE](https://github.com/hubernikus/rucoal/blob/main/LICENSE).
+Third-party notices are in [THIRD_PARTY_NOTICES](https://github.com/hubernikus/rucoal/blob/main/THIRD_PARTY_NOTICES).
