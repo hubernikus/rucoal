@@ -17,6 +17,25 @@ use crate::shape::{
 };
 use crate::traversal::AnyShapeRef;
 
+/// Evaluates `$e` with `$x` bound to the concrete shape behind `$s`, so trait methods
+/// dispatch statically.
+macro_rules! with_shape {
+    ($s:expr, $x:ident => $e:expr) => {
+        match $s {
+            AnyShapeRef::Triangle($x) => $e,
+            AnyShapeRef::Box($x) => $e,
+            AnyShapeRef::Sphere($x) => $e,
+            AnyShapeRef::Ellipsoid($x) => $e,
+            AnyShapeRef::Capsule($x) => $e,
+            AnyShapeRef::Cone($x) => $e,
+            AnyShapeRef::Cylinder($x) => $e,
+            AnyShapeRef::Convex($x) => $e,
+            AnyShapeRef::Halfspace($x) => $e,
+            AnyShapeRef::Plane($x) => $e,
+        }
+    };
+}
+
 /// Kind of collision object.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -207,7 +226,7 @@ impl CollisionGeometry {
     /// The errors of [`ComputeBv`](crate::shape::geometric_shapes_utility::ComputeBv) for axis-aligned boxes; no shape has any.
     pub fn compute_local_aabb(&mut self, shape: AnyShapeRef<'_>) -> Result<(), Error> {
         let mut aabb = shape.compute_aabb(&Transform3s::identity())?;
-        let ssr = as_shape(shape).base().swept_sphere_radius();
+        let ssr = with_shape!(shape, x => x.base().swept_sphere_radius());
         if ssr > 0.0 {
             aabb.min -= Vec3s::repeat(ssr);
             aabb.max += Vec3s::repeat(ssr);
@@ -274,51 +293,23 @@ macro_rules! with_mesh {
     };
 }
 
-/// The shape behind `s`.
-fn as_shape(s: AnyShapeRef<'_>) -> &dyn Shape {
-    match s {
-        AnyShapeRef::Triangle(s) => s,
-        AnyShapeRef::Box(s) => s,
-        AnyShapeRef::Sphere(s) => s,
-        AnyShapeRef::Ellipsoid(s) => s,
-        AnyShapeRef::Capsule(s) => s,
-        AnyShapeRef::Cone(s) => s,
-        AnyShapeRef::Cylinder(s) => s,
-        AnyShapeRef::Convex(s) => s,
-        AnyShapeRef::Halfspace(s) => s,
-        AnyShapeRef::Plane(s) => s,
-    }
-}
-
 impl AnyGeometryRef<'_> {
     /// Object type tag.
     #[must_use]
     pub fn object_type(self) -> ObjectType {
-        with_mesh!(self, s => as_shape(s).object_type(), m => m.base.object_type(), h => h.object_type(), o => o.object_type())
+        with_mesh!(self, s => with_shape!(s, x => x.object_type()), m => m.base.object_type(), h => h.object_type(), o => o.object_type())
     }
 
     /// Node type tag.
     #[must_use]
     pub fn node_type(self) -> NodeType {
-        with_mesh!(self, s => as_shape(s).node_type(), m => m.node_type(), h => h.node_type(), o => o.node_type())
+        with_mesh!(self, s => with_shape!(s, x => x.node_type()), m => m.node_type(), h => h.node_type(), o => o.node_type())
     }
 
     /// Identity of the geometry.
     #[must_use]
     pub fn id(self) -> GeometryId {
-        let shape_id = |s: AnyShapeRef<'_>| match s {
-            AnyShapeRef::Triangle(s) => GeometryId::of(s),
-            AnyShapeRef::Box(s) => GeometryId::of(s),
-            AnyShapeRef::Sphere(s) => GeometryId::of(s),
-            AnyShapeRef::Ellipsoid(s) => GeometryId::of(s),
-            AnyShapeRef::Capsule(s) => GeometryId::of(s),
-            AnyShapeRef::Cone(s) => GeometryId::of(s),
-            AnyShapeRef::Cylinder(s) => GeometryId::of(s),
-            AnyShapeRef::Convex(s) => GeometryId::of(s),
-            AnyShapeRef::Halfspace(s) => GeometryId::of(s),
-            AnyShapeRef::Plane(s) => GeometryId::of(s),
-        };
-        with_mesh!(self, s => shape_id(s), m => GeometryId::of(m), h => GeometryId::of(h), o => GeometryId::of(o))
+        with_mesh!(self, s => with_shape!(s, x => GeometryId::of(x)), m => GeometryId::of(m), h => GeometryId::of(h), o => GeometryId::of(o))
     }
 
     /// Local bounding box of a mesh, height field or octree, as last computed; `None` for
