@@ -64,7 +64,7 @@ pub(crate) const fn is_hfield(n: NodeType) -> bool {
 }
 
 /// Whether a collision query exists from node type `n1` to `n2`, in that order.
-fn collision_supported(n1: NodeType, n2: NodeType) -> bool {
+pub(crate) fn collision_supported(n1: NodeType, n2: NodeType) -> bool {
     (is_shape(n1) && is_shape(n2))
         || ((is_bv(n1) || is_hfield(n1)) && is_shape(n2) && !matches!(n2, NodeType::GeomTriangle))
         || (is_bv(n1) && n1 == n2)

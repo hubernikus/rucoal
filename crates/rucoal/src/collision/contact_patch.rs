@@ -5,9 +5,9 @@
 //! Its vertices belong to that plane and to both shapes, so for two flat faces in contact
 //! it is the overlap of the faces; for a strictly convex shape it is the contact point.
 
-use super::collide::{is_bv, is_shape, swaps};
+use super::collide::{check_pair, collision_supported, swaps};
 use super::collision_data::{CollisionRequest, CollisionResult, Contact};
-use super::collision_object::{AnyGeometryRef, CollisionGeometryRef, CollisionObject, NodeType};
+use super::collision_object::{AnyGeometryRef, CollisionGeometryRef, CollisionObject};
 use super::contact_patch_solver::ContactPatchSolver;
 use crate::Error;
 use crate::math::transform::construct_orthonormal_basis_from_vector;
@@ -422,35 +422,26 @@ pub(crate) fn reserve_total<T>(v: &mut Vec<T>, total: usize) {
     v.reserve(total.saturating_sub(v.len()));
 }
 
-/// Whether a contact patch query exists from node type `n1` to `n2`, in that order.
-fn contact_patch_supported(n1: NodeType, n2: NodeType) -> bool {
-    (is_shape(n1) && is_shape(n2))
-        || (is_bv(n1) && is_shape(n2) && n2 != NodeType::GeomTriangle)
-        || (is_bv(n1) && n1 == n2)
-}
-
 /// Whether the pair needs swapping, or the error if no contact patch query exists for it.
-fn check_pair(o1: AnyGeometryRef<'_>, o2: AnyGeometryRef<'_>) -> Result<bool, Error> {
-    let swap = swaps(o1, o2);
-    let (n1, n2) = (o1.node_type(), o2.node_type());
-    let ok = if swap {
-        contact_patch_supported(n2, n1)
-    } else {
-        contact_patch_supported(n1, n2)
-    };
-    if ok {
-        Ok(swap)
-    } else {
-        Err(Error::UnsupportedContactPatchPair {
-            lead: if swap {
+///
+/// Contact patches exist for the pairs that collide.
+fn check_patch_pair(o1: AnyGeometryRef<'_>, o2: AnyGeometryRef<'_>) -> Result<bool, Error> {
+    check_pair("Collision", collision_supported, o1, o2).map_err(|e| match e {
+        Error::UnsupportedPair {
+            node_type1,
+            node_type2,
+            ..
+        } => Error::UnsupportedContactPatchPair {
+            lead: if swaps(o1, o2) {
                 "Computing contact patches"
             } else {
                 "Contact patch computation"
             },
-            node_type1: n1,
-            node_type2: n2,
-        })
-    }
+            node_type1,
+            node_type2,
+        },
+        e => e,
+    })
 }
 
 /// Patch of a half-space or plane against the shape `s1` at `tf1`: the support set of
@@ -544,7 +535,8 @@ fn shape_shape_contact_patch(
     }
 }
 
-/// Patches of a mesh pair or a mesh and a shape: the contact frame and point only.
+/// Patches of a mesh pair, or of a mesh or height field and a shape: the contact frame
+/// and point only.
 fn bvh_contact_patch(
     collision_result: &CollisionResult,
     request: &ContactPatchRequest,
@@ -613,8 +605,8 @@ fn run(
 /// Contact patches of `o1` at `tf1` and `o2` at `tf2` from the contacts of
 /// `collision_result`, which `collide` computed for them; written to `result`.
 ///
-/// Does nothing without a collision or if `request.max_num_patch` is 0. Meshes only get
-/// the contact point.
+/// Does nothing without a collision or if `request.max_num_patch` is 0. Meshes and height
+/// fields only get the contact point.
 ///
 /// # Errors
 /// [`Error::UnsupportedContactPatchPair`] for a pair of types without a contact patch
@@ -634,7 +626,7 @@ pub fn compute_contact_patch<'a, 'b>(
     result.set(request);
     let mut csolver = ContactPatchSolver::new(request);
     let (o1, o2) = (o1.into().geometry, o2.into().geometry);
-    let swap = check_pair(o1, o2)?;
+    let swap = check_patch_pair(o1, o2)?;
     run(
         o1,
         tf1,
@@ -693,18 +685,7 @@ impl<'a> ComputeContactPatch<'a> {
         o2: impl Into<CollisionGeometryRef<'a>>,
     ) -> Result<Self, Error> {
         let (o1, o2) = (o1.into().geometry, o2.into().geometry);
-        let swap_geoms = check_pair(o1, o2).map_err(|e| match e {
-            Error::UnsupportedContactPatchPair {
-                node_type1,
-                node_type2,
-                ..
-            } => Error::UnsupportedPair {
-                query: "Collision",
-                node_type1,
-                node_type2,
-            },
-            e => e,
-        })?;
+        let swap_geoms = check_pair("Collision", collision_supported, o1, o2)?;
         Ok(Self {
             o1,
             o2,
@@ -851,6 +832,28 @@ mod tests {
         // The frame is built from the caller-order contact, then flipped by the swap back.
         assert!((p.get_normal() + res.contacts()[0].normal).norm() < 1e-12);
         assert!(ComputeContactPatch::new(&m, &m).is_ok());
+    }
+
+    #[test]
+    fn height_field_and_shape_give_the_contact_point() {
+        let heights = crate::math::MatrixXs::from_element(3, 3, 0.2);
+        let hf = crate::hfield::HeightField::<Obbrss>::new(1.0, 1.0, &heights, 0.0).unwrap();
+        let b = Box::new(0.2, 0.2, 0.2);
+        let id = Transform3s::identity();
+        let tf = Transform3s::from_translation(Vec3s::new(0.1, 0.1, 0.29));
+        let res = collide_pair(&hf, &id, &b, &tf);
+        let req = ContactPatchRequest::default();
+        let mut out = ContactPatchResult::default();
+        compute_contact_patch(&hf, &id, &b, &tf, &res, &req, &mut out).unwrap();
+        let p = out.get_contact_patch(0).unwrap();
+        assert_eq!(p.size(), 1);
+        assert!((p.get_point(0).unwrap() - res.contacts()[0].pos).norm() < 1e-12);
+        let res = collide_pair(&b, &tf, &hf, &id);
+        compute_contact_patch(&b, &tf, &hf, &id, &res, &req, &mut out).unwrap();
+        let p = out.get_contact_patch(0).unwrap();
+        assert!((p.get_normal() + res.contacts()[0].normal).norm() < 1e-12);
+        let t = crate::shape::TriangleP::new(Vec3s::zeros(), Vec3s::x(), Vec3s::y());
+        assert!(ComputeContactPatch::new(&hf, &t).is_err());
     }
 
     #[test]

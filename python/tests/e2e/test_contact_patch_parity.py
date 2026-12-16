@@ -295,3 +295,22 @@ def test_unsupported_pair_messages(impl: ModuleType) -> None:
     """The messages name the query and node types as coal's do."""
     for ref, got in zip(unsupported_messages(REF), unsupported_messages(impl), strict=True):
         assert got in ref
+
+
+HF_HEIGHTS = np.random.default_rng(5).uniform(0.0, 0.2, (5, 6))
+
+
+@pytest.mark.parametrize("kind", ["HeightFieldOBBRSS", "HeightFieldAABB"])
+@pytest.mark.parametrize("order", ["field-shape", "shape-field"])
+@pytest.mark.parametrize("functor", [False, True], ids=["function", "ComputeContactPatch"])
+def test_height_field(impl: ModuleType, kind: str, order: str, *, functor: bool) -> None:
+    """Height field pairs only get the contact points; a shape first is swapped back."""
+    rows = []
+    for m in (REF, impl):
+        g1, g2 = getattr(m, kind)(1.0, 1.2, HF_HEIGHTS, -0.1), m.Box(0.3, 0.2, 0.25)
+        tf1 = m.Transform3s()
+        tf2 = transform(m, rot(2, 0.4), np.array([0.1, -0.15, 0.2]))
+        if order == "shape-field":
+            g1, tf1, g2, tf2 = g2, tf2, g1, tf1
+        rows.append(run_patches(m, g1, tf1, g2, tf2, functor=functor))
+    compare(*rows, point_tol(REF.CollisionRequest().gjk_tolerance), f"{kind} {order}")
