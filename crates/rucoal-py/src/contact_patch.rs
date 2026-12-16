@@ -401,8 +401,10 @@ impl PyComputeContactPatch {
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyContactPatchDirection>()?;
     // The enum values are also module attributes, kept for API compatibility.
-    m.add("DEFAULT", PyContactPatchDirection::Default)?;
-    m.add("INVERTED", PyContactPatchDirection::Inverted)?;
+    let direction = m.getattr("ContactPatchDirection")?;
+    for name in ["DEFAULT", "INVERTED"] {
+        m.add(name, direction.getattr(name)?)?;
+    }
     m.add_class::<PyContactPatch>()?;
     m.add_class::<PyContactPatchRequest>()?;
     m.add_class::<PyContactPatchResult>()?;

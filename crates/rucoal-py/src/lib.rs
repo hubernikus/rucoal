@@ -6,14 +6,14 @@
 use pyo3::PyClass;
 use pyo3::exceptions::{PyDeprecationWarning, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyTuple, PyType};
+use pyo3::types::{PyBytes, PyInt, PyTuple, PyType};
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 
 /// Defines a Python enum mirroring a rucoal enum, with conversions both ways.
 macro_rules! py_enum {
     ($py:ident = $rust:ident, $name:literal { $($variant:ident = $pyname:literal),* $(,)? }) => {
-        #[pyclass(name = $name, module = "rucoal", eq, eq_int, frozen, from_py_object)]
+        #[pyclass(name = $name, module = "rucoal", frozen, from_py_object)]
         #[derive(Clone, Copy, PartialEq, Eq)]
         // Variant names are kept for API compatibility and may share a postfix.
         #[allow(clippy::enum_variant_names)]
@@ -23,6 +23,30 @@ macro_rules! py_enum {
                 $variant,
             )*
         }
+
+        impl $py {
+            const fn value(self) -> i64 {
+                self as i64
+            }
+
+            const fn name_of(self) -> Option<&'static str> {
+                match self {
+                    $(Self::$variant => Some($pyname),)*
+                }
+            }
+        }
+
+        int_enum_methods!($py, $name {
+            /// The member with integer `value`; an enum holds only its named values.
+            #[new]
+            #[pyo3(signature = (value = 0))]
+            fn new(value: i64) -> PyResult<Self> {
+                [$(Self::$variant),*]
+                    .into_iter()
+                    .find(|v| v.value() == value)
+                    .ok_or_else(|| pyo3::exceptions::PyValueError::new_err(format!("{value} is not a valid {}", $name)))
+            }
+        });
 
         impl From<$rust> for $py {
             fn from(v: $rust) -> Self {
@@ -40,6 +64,162 @@ macro_rules! py_enum {
             }
         }
     };
+}
+
+/// Python methods that make an enum act as the integer it stands for, as the reference's
+/// enums are `int`s: operators give plain integers, comparisons and hashes are the integer's.
+///
+/// `$py`, named `$name` in Python, needs `value(self) -> i64` and `name_of(self) -> Option<&'static str>`;
+/// `$extra` holds further methods of the same `#[pymethods]` block.
+macro_rules! int_enum_methods {
+    ($py:ident, $name:literal { $($extra:tt)* }) => {
+        int_enum_methods!(@impl $py, $name { $($extra)* } [
+            (__add__, __radd__, add),
+            (__sub__, __rsub__, sub),
+            (__mul__, __rmul__, mul),
+            (__truediv__, __rtruediv__, div),
+            (__floordiv__, __rfloordiv__, floor_div),
+            (__mod__, __rmod__, rem),
+            (__divmod__, __rdivmod__, divmod),
+            (__lshift__, __rlshift__, lshift),
+            (__rshift__, __rrshift__, rshift),
+            (__and__, __rand__, bitand),
+            (__xor__, __rxor__, bitxor),
+            (__or__, __ror__, bitor),
+        ]);
+    };
+    (@impl $py:ident, $name:literal { $($extra:tt)* } [$(($op:ident, $rop:ident, $method:ident)),* $(,)?]) => {
+        #[pymethods]
+        impl $py {
+            $($extra)*
+
+            #[getter]
+            fn name(&self) -> PyResult<&'static str> {
+                self.name_of().ok_or_else(|| {
+                    pyo3::exceptions::PyAttributeError::new_err(format!("{} has no name", self.value()))
+                })
+            }
+
+            fn __repr__(&self) -> String {
+                match self.name_of() {
+                    Some(name) => format!("rucoal.{}.{name}", $name),
+                    None => format!("rucoal.{}({})", $name, self.value()),
+                }
+            }
+
+            fn __str__(&self) -> String {
+                self.name_of().map_or_else(|| self.__repr__(), str::to_owned)
+            }
+
+            /// The name for an empty spec, as `str`; the integer formatted otherwise.
+            fn __format__(&self, py: Python<'_>, spec: &str) -> PyResult<String> {
+                if spec.is_empty() {
+                    return Ok(self.__str__());
+                }
+                self.int(py).call_method1("__format__", (spec,))?.extract()
+            }
+
+            fn __hash__(&self, py: Python<'_>) -> PyResult<isize> {
+                self.int(py).hash()
+            }
+
+            fn __richcmp__<'py>(
+                &self,
+                other: &Bound<'py, PyAny>,
+                op: pyo3::basic::CompareOp,
+            ) -> PyResult<Bound<'py, PyAny>> {
+                self.int(other.py()).rich_compare(other, op)
+            }
+
+            const fn __bool__(&self) -> bool {
+                self.value() != 0
+            }
+
+            const fn __int__(&self) -> i64 {
+                self.value()
+            }
+
+            const fn __index__(&self) -> i64 {
+                self.value()
+            }
+
+            #[expect(clippy::cast_precision_loss, reason = "enum values are far below 2^53")]
+            const fn __float__(&self) -> f64 {
+                self.value() as f64
+            }
+
+            const fn __neg__(&self) -> i64 {
+                -self.value()
+            }
+
+            const fn __pos__(&self) -> i64 {
+                self.value()
+            }
+
+            const fn __abs__(&self) -> i64 {
+                self.value().abs()
+            }
+
+            const fn __invert__(&self) -> i64 {
+                !self.value()
+            }
+
+            fn __pow__<'py>(
+                &self,
+                other: &Bound<'py, PyAny>,
+                modulo: Option<&Bound<'py, PyAny>>,
+            ) -> PyResult<Bound<'py, PyAny>> {
+                self.int(other.py()).pow(other, modulo)
+            }
+
+            fn __rpow__<'py>(
+                &self,
+                other: &Bound<'py, PyAny>,
+                modulo: Option<&Bound<'py, PyAny>>,
+            ) -> PyResult<Bound<'py, PyAny>> {
+                other.pow(self.int(other.py()), modulo)
+            }
+
+            $(
+                fn $op<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+                    self.int(other.py()).$method(other)
+                }
+
+                fn $rop<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+                    other.$method(self.int(other.py()))
+                }
+            )*
+        }
+
+        impl $py {
+            fn int<'py>(&self, py: Python<'py>) -> Bound<'py, pyo3::types::PyInt> {
+                pyo3::types::PyInt::new(py, self.value())
+            }
+        }
+    };
+}
+
+/// A bool argument that also takes integers, the int-like enums and `None`, as the
+/// reference's bool arguments do.
+#[derive(Clone, Copy)]
+struct IntBool(bool);
+
+impl FromPyObject<'_, '_> for IntBool {
+    type Error = PyErr;
+
+    fn extract(obj: Borrowed<'_, '_, PyAny>) -> PyResult<Self> {
+        if obj.is_none() {
+            return Ok(Self(false));
+        }
+        if let Ok(b) = obj.extract::<bool>() {
+            return Ok(Self(b));
+        }
+        if let Ok(int) = obj.cast::<PyInt>() {
+            return Ok(Self(int.is_truthy()?));
+        }
+        let index = obj.py().import("operator")?.call_method1("index", (obj,))?;
+        Ok(Self(index.is_truthy()?))
+    }
 }
 
 mod broadphase;
