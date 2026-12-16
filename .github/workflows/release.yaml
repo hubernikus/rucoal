@@ -1,5 +1,6 @@
 name: Release
 # A v* tag builds and publishes; workflow_dispatch and packaging pull requests build only.
+# The docs job renders the media and the site on tags and workflow_dispatch.
 on:
   push:
     tags: ["v*"]
@@ -215,4 +216,70 @@ jobs:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
           cp "$BUNDLE" attestation.sigstore.json
-          gh release create "$TAG" dist/* attestation.sigstore.json --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes
+          # Only vX.Y.Z is a normal release; releases/latest skips pre-releases.
+          prerelease=()
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || prerelease=(--prerelease)
+          gh release create "$TAG" dist/* attestation.sigstore.json --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${prerelease[@]}"
+
+  # Renders the media and builds the site with the same make targets as local builds.
+  # Publishing never waits for it: on a tag it runs once the release exists, and a failure
+  # only loses the media and the site update. workflow_dispatch on a branch is a dry run:
+  # the site, media included, is uploaded as a workflow artifact only.
+  docs:
+    needs: github-release
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.github-release.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      deploy: ${{ steps.deploy.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The CI workflow saves the dev image under this key.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: image
+        with:
+          path: ${{ runner.temp }}/rucoal-dev.tar
+          key: image-${{ runner.os }}-${{ hashFiles('Dockerfile', '.dockerignore', 'pyproject.toml') }}
+      - name: Load the dev image
+        if: steps.image.outputs.cache-hit == 'true'
+        run: docker load -i "$RUNNER_TEMP/rucoal-dev.tar"
+      - name: Render the media and build the site
+        env:
+          RUCOAL_SKIP_IMAGE_BUILD: ${{ steps.image.outputs.cache-hit == 'true' && '1' || '0' }}
+        run: ./dev.sh make docs
+      - name: Attach the media to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" docs/media/* --repo "$GITHUB_REPOSITORY" --clobber
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: site
+          if-no-files-found: error
+      - id: deploy
+        name: Deploy tags and main only
+        if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
+        run: echo deploy=true >> "$GITHUB_OUTPUT"
+      - if: steps.deploy.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  pages:
+    needs: docs
+    if: needs.docs.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy
