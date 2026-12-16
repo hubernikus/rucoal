@@ -123,3 +123,25 @@ def test_wrong_callbacks_raise() -> None:
         rucoal.CollisionCallBackBase()
     with pytest.raises(TypeError):
         rucoal.BroadPhaseCollisionManager()
+
+
+def test_manager_reads_changed_boxes() -> None:
+    """Changes to the box getAABB returns reach the manager on update."""
+    a, b = sphere_at(0.0), sphere_at(10.0)
+    manager = rucoal.DynamicAABBTreeCollisionManager()
+    manager.registerObjects([a, b])
+    manager.setup()
+    a.getAABB().max_ = [8.5, 1, 1]
+    manager.update()
+    collect = rucoal.CollisionCallBackCollect(5)
+    manager.collide(collect)
+    assert collect.numCollisionPairs() == 0
+    a.getAABB().expand(1.0)
+    manager.update()
+    manager.collide(collect)
+    assert collect.numCollisionPairs() == 1
+    a.computeAABB()
+    manager.update()
+    collect.init()
+    manager.collide(collect)
+    assert collect.numCollisionPairs() == 0

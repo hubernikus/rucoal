@@ -1179,7 +1179,7 @@ impl PyCollisionObject {
         let obj = Self {
             geometry: geometry.clone().unbind(),
             tf,
-            aabb: Py::new(py, PyAabb(Aabb::default()))?,
+            aabb: Py::new(py, PyAabb::from(Aabb::default()))?,
             unbounded: Arc::new(AtomicBool::new(is_unbounded(geometry))),
         };
         obj.init(py, compute_local_aabb)?;
@@ -1201,7 +1201,9 @@ impl PyCollisionObject {
     #[pyo3(name = "computeAABB")]
     fn compute_aabb(&self, py: Python<'_>) -> PyResult<()> {
         let aabb_local = Borrowed::new(self.geometry.bind(py).as_any())?.aabb_local;
-        self.aabb.bind(py).borrow_mut().0 = compute_world_aabb(&aabb_local, &self.tf);
+        self.aabb
+            .get()
+            .set(compute_world_aabb(&aabb_local, &self.tf));
         Ok(())
     }
 
