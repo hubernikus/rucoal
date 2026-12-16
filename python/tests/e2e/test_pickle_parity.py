@@ -79,3 +79,33 @@ def test_unpicklable_raises_runtime_error(impl: ModuleType, name: str) -> None:
             pickle.dumps(obj)
         with pytest.raises(RuntimeError, match="Pickling of"):
             copy.deepcopy(obj)
+
+
+ENUMS = [
+    "OBJECT_TYPE",
+    "NODE_TYPE",
+    "GJKInitialGuess",
+    "GJKVariant",
+    "GJKConvergenceCriterion",
+    "GJKConvergenceCriterionType",
+    "CollisionRequestFlag",
+    "GJKStatus",
+    "BVHModelType",
+    "BVHBuildState",
+    "ContactPatchDirection",
+]
+
+
+@pytest.mark.parametrize("protocol", [2, pickle.HIGHEST_PROTOCOL])
+@pytest.mark.parametrize("name", ENUMS)
+def test_enum(impl: ModuleType, name: str, protocol: int) -> None:
+    """Every enum member survives pickling and copying as the same member, as in coal."""
+    members = [k for k, v in vars(getattr(impl, name)).items() if type(v) is getattr(impl, name)]
+    assert members
+    for member in members:
+        for m in (REF, impl):
+            value = getattr(getattr(m, name), member)
+            for back in (round_trip(value, protocol), copy.deepcopy(value)):
+                assert type(back) is type(value)
+                assert back == value
+                assert int(back) == int(getattr(getattr(REF, name), member))
