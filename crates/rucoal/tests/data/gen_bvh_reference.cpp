@@ -126,13 +126,18 @@ static void build(Model<BV>& m, const Mesh& mesh, int split) {
 
 // Row: mesh, bv, split, stage, nodes. Stages: 0 built, 1 parent relative, 2 and 3 replaced
 // and refitted bottom-up and top-down, 4 updated and refitted bottom-up, 5 updated and
-// rebuilt. Every mesh is built with the mean split; only the first is built with the other
-// splits too and goes through the later stages.
+// rebuilt. Every mesh is built with the mean split; the first mesh and the point cloud are
+// also built with the other splits and go through the later stages. The 18- and 24-DOPs
+// share the 16-DOP's code and only build the first mesh. The cube, whose coplanar
+// triangles give degenerate covariances, is only built with the oriented volumes.
 template <typename BV>
 static void hierarchies(std::vector<Row>& rows, const std::vector<Mesh>& meshes, int bv) {
-  for (size_t k = 0; k < meshes.size(); ++k)
-    for (int split = 0; split < (k == 0 ? 3 : 1); ++split)
-      for (int stage = 0; stage < (k == 0 && split == 0 ? 6 : 1); ++stage) {
+  const bool oriented = bv >= 1 && bv <= 4;
+  for (size_t k = 0; k < meshes.size(); ++k) {
+    if ((bv >= 6 && k > 0) || (k == 2 && !oriented)) continue;
+    const bool all = k <= 1 && bv <= 5;
+    for (int split = 0; split < (all ? 3 : 1); ++split)
+      for (int stage = 0; stage < (all && split == 0 ? 6 : 1); ++stage) {
         Model<BV> m;
         build(m, meshes[k], split);
         if (stage == 1) m.makeParentRelative();
@@ -151,6 +156,7 @@ static void hierarchies(std::vector<Row>& rows, const std::vector<Mesh>& meshes,
         nodes(r, m);
         rows.push_back(r);
       }
+  }
 }
 
 // Random triangles on distinct vertex triples: triangles on the same vertices give leaf
@@ -206,7 +212,7 @@ static Mesh cloud(int n) {
 }
 
 int main() {
-  std::vector<Mesh> meshes = {blob(6, 8), cloud(6), cube(), blob(3, 1), blob(5, 2)};
+  std::vector<Mesh> meshes = {blob(5, 4), cloud(4), cube(), blob(3, 1), blob(5, 2)};
   for (Mesh& m : meshes)
     for (const Vec3s& p : m.vertices) {
       m.replaced.push_back(p + vec(0.05));

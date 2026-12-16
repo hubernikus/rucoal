@@ -12,7 +12,6 @@ use rucoal::bv::obbrss::Obbrss;
 use rucoal::bv::rss::Rss;
 use rucoal::bvh::bvh_utility::bvh_extract;
 use rucoal::bvh::{Bv, BvhModel, SplitMethodType};
-use rucoal::collision::NodeType;
 use rucoal::math::{Matrix3s, Transform3s, Triangle, Vec3s};
 use rucoal::shape::geometric_shapes_utility::MassProperties;
 
@@ -26,10 +25,6 @@ use rucoal::shape::geometric_shapes_utility::MassProperties;
 mod data;
 
 const TOL: f64 = 1e-12;
-/// Tolerance of swept-rectangle volumes: a merge fits 16 corner points whose covariance can
-/// have nearly equal eigenvalues, so rounding turns its axes by about 1e-10, and its sizes
-/// grow by `sqrt(r^2 - dz^2)`, which amplifies that to about 1e-8.
-const RECTANGLE_TOL: f64 = 1e-7;
 
 /// Flat values of a bounding volume in the generator's layout.
 trait Flat {
@@ -194,10 +189,6 @@ fn check<BV: Bv + Flat>(mesh: &Mesh, row: &[f64]) {
         _ => {}
     }
     let got = nodes(&m);
-    let tol = match BV::NODE_TYPE {
-        NodeType::BvRss | NodeType::BvObbrss => RECTANGLE_TOL,
-        _ => TOL,
-    };
     let want = &row[4..];
     let what = format!(
         "mesh {} bv {} split {} stage {stage}",
@@ -206,7 +197,7 @@ fn check<BV: Bv + Flat>(mesh: &Mesh, row: &[f64]) {
     assert_eq!(got.len(), want.len(), "{what}: length");
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
         assert!(
-            (g - w).abs() <= tol,
+            (g - w).abs() <= TOL,
             "{what} value {i}: got {g}, want {w}"
         );
     }
