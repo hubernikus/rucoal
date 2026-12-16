@@ -75,8 +75,8 @@ const REQUEST_FLAGS: [(&str, i32); 3] = [
 ];
 
 impl PyCollisionRequestFlag {
-    const fn value(self) -> i64 {
-        self.0 as i64
+    const fn value(self) -> i32 {
+        self.0
     }
 
     fn name_of(self) -> Option<&'static str> {

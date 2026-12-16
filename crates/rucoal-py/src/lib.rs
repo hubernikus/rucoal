@@ -25,8 +25,8 @@ macro_rules! py_enum {
         }
 
         impl $py {
-            const fn value(self) -> i64 {
-                self as i64
+            const fn value(self) -> i32 {
+                self as i32
             }
 
             const fn name_of(self) -> Option<&'static str> {
@@ -43,7 +43,7 @@ macro_rules! py_enum {
             fn new(value: i64) -> PyResult<Self> {
                 [$(Self::$variant),*]
                     .into_iter()
-                    .find(|v| v.value() == value)
+                    .find(|v| i64::from(v.value()) == value)
                     .ok_or_else(|| pyo3::exceptions::PyValueError::new_err(format!("{value} is not a valid {}", $name)))
             }
         });
@@ -69,7 +69,7 @@ macro_rules! py_enum {
 /// Python methods that make an enum act as the integer it stands for, as the reference's
 /// enums are `int`s: operators give plain integers, comparisons and hashes are the integer's.
 ///
-/// `$py`, named `$name` in Python, needs `value(self) -> i64` and `name_of(self) -> Option<&'static str>`;
+/// `$py`, named `$name` in Python, needs `value(self) -> i32` and `name_of(self) -> Option<&'static str>`;
 /// `$extra` holds further methods of the same `#[pymethods]` block.
 macro_rules! int_enum_methods {
     ($py:ident, $name:literal { $($extra:tt)* }) => {
@@ -135,32 +135,31 @@ macro_rules! int_enum_methods {
                 self.value() != 0
             }
 
-            const fn __int__(&self) -> i64 {
+            const fn __int__(&self) -> i32 {
                 self.value()
             }
 
-            const fn __index__(&self) -> i64 {
+            const fn __index__(&self) -> i32 {
                 self.value()
             }
 
-            #[expect(clippy::cast_precision_loss, reason = "enum values are far below 2^53")]
-            const fn __float__(&self) -> f64 {
-                self.value() as f64
+            fn __float__(&self) -> f64 {
+                f64::from(self.value())
             }
 
-            const fn __neg__(&self) -> i64 {
-                -self.value()
+            fn __neg__(&self) -> i64 {
+                -i64::from(self.value())
             }
 
-            const fn __pos__(&self) -> i64 {
+            const fn __pos__(&self) -> i32 {
                 self.value()
             }
 
-            const fn __abs__(&self) -> i64 {
-                self.value().abs()
+            fn __abs__(&self) -> i64 {
+                i64::from(self.value()).abs()
             }
 
-            const fn __invert__(&self) -> i64 {
+            const fn __invert__(&self) -> i32 {
                 !self.value()
             }
 

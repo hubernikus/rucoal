@@ -223,3 +223,11 @@ def test_module_attributes_are_members(impl: ModuleType, cls: str, names: list[s
     """The module-level enum values are the class's members themselves."""
     for name in names:
         assert getattr(impl, name) is getattr(getattr(impl, cls), name)
+
+
+@pytest.mark.parametrize("value", [-(2**31), 2**31 - 1])
+def test_flag_extremes(impl: ModuleType, value: int) -> None:
+    """Unary operators on the 32-bit extremes of a flag give the reference's integers."""
+    got, ref = impl.CollisionRequestFlag(value), REF.CollisionRequestFlag(value)
+    for f in [int, float, hash, operator.neg, operator.pos, operator.abs, operator.invert]:
+        assert f(got) == f(ref), f
