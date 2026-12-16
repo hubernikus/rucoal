@@ -737,7 +737,7 @@ mod tests {
         assert_eq!(a, b);
         b.b2 = 7;
         assert_ne!(a, b);
-        // NaN defaults compare unequal, as in coal.
+        // NaN defaults compare unequal, as in the reference.
         assert_ne!(DistanceResult::default(), DistanceResult::default());
 
         let mut c = CollisionResult::default();
