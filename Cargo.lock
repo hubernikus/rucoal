@@ -264,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "rucoal"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "nalgebra",
  "rmp-serde",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "rucoal-py"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "pyo3",
  "rmp-serde",
