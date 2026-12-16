@@ -57,7 +57,7 @@ pub fn mat3_mul(a: &Matrix3s, b: &Matrix3s) -> Matrix3s {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum GjkInitialGuess {
-    /// Start from the difference of the shape centres.
+    /// Start from the fixed direction (1, 0, 0).
     #[default]
     DefaultGuess,
     /// Start from the guess cached in the request.
