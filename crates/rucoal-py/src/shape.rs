@@ -728,8 +728,8 @@ impl PyConvex {
 
 /// Adds the shape classes to the module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyObjectType>()?;
-    m.add_class::<PyNodeType>()?;
+    crate::add_enum::<PyObjectType>(m)?;
+    crate::add_enum::<PyNodeType>(m)?;
     m.add_class::<PyCollisionGeometry>()?;
     m.add_class::<PyShapeBase>()?;
     m.add_class::<PyTriangleP>()?;

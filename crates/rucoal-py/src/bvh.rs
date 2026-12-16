@@ -465,8 +465,8 @@ impl PyBvhModelBase {
 
 /// Adds the BVH model classes to the module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyBvhModelType>()?;
-    m.add_class::<PyBvhBuildState>()?;
+    crate::add_enum::<PyBvhModelType>(m)?;
+    crate::add_enum::<PyBvhBuildState>(m)?;
     m.add_class::<PyBvhModelBase>()?;
     m.add_class::<PyBvhModelObb>()?;
     m.add_class::<PyBvhModelObbrss>()

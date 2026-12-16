@@ -404,12 +404,7 @@ impl PyComputeContactPatch {
 
 /// Adds the contact patch classes to the module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyContactPatchDirection>()?;
-    // The enum values are also module attributes, kept for API compatibility.
-    let direction = m.getattr("ContactPatchDirection")?;
-    for name in ["DEFAULT", "INVERTED"] {
-        m.add(name, direction.getattr(name)?)?;
-    }
+    crate::add_enum::<PyContactPatchDirection>(m)?;
     m.add_class::<PyContactPatch>()?;
     m.add_class::<PyContactPatchRequest>()?;
     m.add_class::<PyContactPatchResult>()?;

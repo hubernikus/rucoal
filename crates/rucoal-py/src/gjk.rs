@@ -385,7 +385,7 @@ impl PyGjk {
 
 /// Adds the GJK and Minkowski difference classes to the module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyGjkStatus>()?;
+    crate::add_enum::<PyGjkStatus>(m)?;
     m.add_class::<PyMinkowskiDiff>()?;
     m.add_class::<PyGjk>()?;
     Ok(())

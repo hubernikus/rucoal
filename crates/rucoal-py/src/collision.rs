@@ -55,60 +55,31 @@ py_enum!(PyGjkConvergenceCriterionType = GjkConvergenceCriterionType, "GJKConver
 });
 
 /// Python `CollisionRequestFlag`: a bit set, so it holds any integer, named or not.
-#[pyclass(
-    name = "CollisionRequestFlag",
-    module = "rucoal",
-    frozen,
-    from_py_object
-)]
 #[derive(Clone, Copy)]
 pub(crate) struct PyCollisionRequestFlag(i32);
 
-/// Names and values of the named `CollisionRequestFlag`s.
-const REQUEST_FLAGS: [(&str, i32); 3] = [
-    ("CONTACT", CollisionRequestFlag::CONTACT.0),
-    (
-        "DISTANCE_LOWER_BOUND",
-        CollisionRequestFlag::DISTANCE_LOWER_BOUND.0,
-    ),
-    ("NO_REQUEST", CollisionRequestFlag::NO_REQUEST.0),
-];
+impl crate::IntEnum for PyCollisionRequestFlag {
+    const NAME: &'static str = "CollisionRequestFlag";
+    const MEMBERS: &'static [(&'static str, i32)] = &[
+        ("CONTACT", CollisionRequestFlag::CONTACT.0),
+        (
+            "DISTANCE_LOWER_BOUND",
+            CollisionRequestFlag::DISTANCE_LOWER_BOUND.0,
+        ),
+        ("NO_REQUEST", CollisionRequestFlag::NO_REQUEST.0),
+    ];
+    const FLAG: bool = true;
 
-impl PyCollisionRequestFlag {
-    const fn value(self) -> i32 {
+    fn value(&self) -> i32 {
         self.0
     }
 
-    fn name_of(self) -> Option<&'static str> {
-        REQUEST_FLAGS.iter().find(|f| f.1 == self.0).map(|f| f.0)
+    fn from_value(value: i32) -> Option<Self> {
+        Some(Self(value))
     }
 }
 
-int_enum_methods!(PyCollisionRequestFlag, "CollisionRequestFlag" {
-    #[new]
-    #[pyo3(signature = (value = 0))]
-    const fn new(value: i32) -> Self {
-        Self(value)
-    }
-
-    #[classattr]
-    #[pyo3(name = "CONTACT")]
-    const fn contact() -> Self {
-        Self(REQUEST_FLAGS[0].1)
-    }
-
-    #[classattr]
-    #[pyo3(name = "DISTANCE_LOWER_BOUND")]
-    const fn distance_lower_bound() -> Self {
-        Self(REQUEST_FLAGS[1].1)
-    }
-
-    #[classattr]
-    #[pyo3(name = "NO_REQUEST")]
-    const fn no_request() -> Self {
-        Self(REQUEST_FLAGS[2].1)
-    }
-});
+int_enum_conversions!(PyCollisionRequestFlag);
 
 /// Python `CPUTimes`; read-only except for `clear`.
 #[pyclass(name = "CPUTimes", module = "rucoal")]
@@ -1277,16 +1248,11 @@ impl PyCollisionObject {
 
 /// Adds the collision classes to the module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyGjkInitialGuess>()?;
-    m.add_class::<PyGjkVariant>()?;
-    m.add_class::<PyGjkConvergenceCriterion>()?;
-    m.add_class::<PyGjkConvergenceCriterionType>()?;
-    m.add_class::<PyCollisionRequestFlag>()?;
-    // The enum values are also module attributes, kept for API compatibility.
-    let flags = m.getattr("CollisionRequestFlag")?;
-    for (name, _) in REQUEST_FLAGS {
-        m.add(name, flags.getattr(name)?)?;
-    }
+    crate::add_enum::<PyGjkInitialGuess>(m)?;
+    crate::add_enum::<PyGjkVariant>(m)?;
+    crate::add_enum::<PyGjkConvergenceCriterion>(m)?;
+    crate::add_enum::<PyGjkConvergenceCriterionType>(m)?;
+    crate::add_enum::<PyCollisionRequestFlag>(m)?;
     m.add_class::<PyCpuTimes>()?;
     m.add_class::<PyContact>()?;
     m.add_class::<PyCollisionRequest>()?;
