@@ -1,3 +1,5 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+# The project name spells out its acronym in mixed case.
+doc-valid-idents = ["RUst", "COllision", ".."]
