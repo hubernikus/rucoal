@@ -8,7 +8,7 @@ use super::aabb::{Aabb, ConvertBv, enclosing_aabb, positive_squared_norm};
 use crate::bvh::bv_fitter::principal_axes;
 use crate::bvh::bvh_utility::{get_covariance, get_extent_and_center};
 use crate::collision::CollisionRequest;
-use crate::math::{Matrix3s, Transform3s, Vec3s};
+use crate::math::{Matrix3s, Transform3s, Vec3s, mat3_mul};
 
 /// Box with orthonormal axes, centre and half extents.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -456,7 +456,7 @@ impl ConvertBv<Self> for Obb {
         Self {
             extent: self.extent,
             to: tf.transform(&self.to),
-            axes: tf.rotation() * self.axes,
+            axes: mat3_mul(tf.rotation(), &self.axes),
         }
     }
 

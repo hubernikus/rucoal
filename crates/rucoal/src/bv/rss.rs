@@ -8,7 +8,7 @@ use super::obb::Obb;
 use crate::bvh::bv_fitter::principal_axes;
 use crate::bvh::bvh_utility::{get_covariance, get_radius_and_origin_and_rectangle_size};
 use crate::collision::CollisionRequest;
-use crate::math::{Matrix3s, Transform3s, Vec3s};
+use crate::math::{Matrix3s, Transform3s, Vec3s, mat3_mul};
 
 /// Rectangle `[0, length[0]] x [0, length[1]]` in the plane of the first two
 /// axes, starting at `tr`, swept by a sphere of radius `radius`.
@@ -1051,7 +1051,7 @@ impl ConvertBv<Self> for Rss {
     fn convert_bv(&self, tf: &Transform3s) -> Self {
         Self {
             tr: tf.transform(&self.tr),
-            axes: tf.rotation() * self.axes,
+            axes: mat3_mul(tf.rotation(), &self.axes),
             radius: self.radius,
             length: self.length,
         }
@@ -1069,7 +1069,7 @@ impl ConvertBv<Obb> for Rss {
         Obb {
             extent: self.obb_extent(),
             to: tf.transform(&self.tr),
-            axes: tf.rotation() * self.axes,
+            axes: mat3_mul(tf.rotation(), &self.axes),
         }
     }
 
@@ -1114,7 +1114,7 @@ impl ConvertBv<Rss> for Obb {
         let radius = self.extent[2];
         Rss {
             tr: tf.transform(&self.to),
-            axes: tf.rotation() * self.axes,
+            axes: mat3_mul(tf.rotation(), &self.axes),
             radius,
             length: [
                 2.0 * (self.extent[0] - radius),
