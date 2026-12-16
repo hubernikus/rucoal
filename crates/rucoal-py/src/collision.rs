@@ -605,9 +605,61 @@ query_request_class!(PyDistanceRequest = DistanceRequest, "DistanceRequest", {
     }
 });
 
-/// The Python geometries the contacts of a result refer to, sorted by id; holding them
-/// keeps the ids from being reused by other geometries.
-type ContactObjects = Vec<(GeometryId, Py<PyAny>)>;
+/// The Python geometries the contacts of a result refer to; holding them keeps the ids
+/// from being reused by other geometries.
+///
+/// Most results refer to the two geometries of one query, so the first two are held
+/// inline: a heap vector would cost an allocation for every result of a query.
+#[derive(Default)]
+pub(crate) struct ContactObjects {
+    inline: [Option<(GeometryId, Py<PyAny>)>; 2],
+    /// The others, sorted by id.
+    more: Vec<(GeometryId, Py<PyAny>)>,
+}
+
+impl ContactObjects {
+    fn get(&self, id: GeometryId) -> Option<&Py<PyAny>> {
+        if let Some((_, obj)) = self.inline.iter().flatten().find(|(i, _)| *i == id) {
+            return Some(obj);
+        }
+        let i = self.more.binary_search_by_key(&id, |(i, _)| *i).ok()?;
+        Some(&self.more[i].1)
+    }
+
+    /// Adds `obj()` under `id` unless it holds `id` already.
+    fn keep(&mut self, id: GeometryId, obj: impl FnOnce() -> Py<PyAny>) {
+        if self.get(id).is_some() {
+            return;
+        }
+        if let Some(slot) = self.inline.iter_mut().find(|slot| slot.is_none()) {
+            *slot = Some((id, obj()));
+        } else if let Err(i) = self.more.binary_search_by_key(&id, |(i, _)| *i) {
+            self.more.insert(i, (id, obj()));
+        }
+    }
+
+    fn retain(&mut self, f: impl Fn(GeometryId) -> bool) {
+        for slot in &mut self.inline {
+            if slot.as_ref().is_some_and(|(id, _)| !f(*id)) {
+                *slot = None;
+            }
+        }
+        self.more.retain(|(id, _)| f(*id));
+    }
+
+    fn clear(&mut self) {
+        self.inline = [None, None];
+        self.more.clear();
+    }
+
+    fn clone_ref(&self, py: Python<'_>) -> Self {
+        let entry = |(id, obj): &(GeometryId, Py<PyAny>)| (*id, obj.clone_ref(py));
+        Self {
+            inline: [0, 1].map(|i| self.inline[i].as_ref().map(entry)),
+            more: self.more.iter().map(entry).collect(),
+        }
+    }
+}
 
 /// Whether a contact of `contacts` refers to geometry `id`.
 fn refers(contacts: &[Contact], id: GeometryId) -> bool {
@@ -643,22 +695,18 @@ impl KeepObjects for PyCollisionResult {
     fn keep_objects(&mut self, before: usize, objects: [(GeometryId, &Bound<'_, PyAny>); 2]) {
         let contacts = self.0.contacts();
         let added = contacts.get(before..).unwrap_or_else(|| {
-            self.1.retain(|(id, _)| refers(contacts, *id));
+            self.1.retain(|id| refers(contacts, id));
             contacts
         });
         for (id, obj) in objects {
             if refers(added, id) {
-                keep(&mut self.1, id, || obj.clone().unbind());
+                self.1.keep(id, || obj.clone().unbind());
             }
         }
     }
 
     fn copy_objects(&mut self, py: Python<'_>, other: &Self) {
-        self.1 = other
-            .1
-            .iter()
-            .map(|(id, o)| (*id, o.clone_ref(py)))
-            .collect();
+        self.1 = other.1.clone_ref(py);
     }
 
     fn clear_objects(&mut self) {
@@ -666,17 +714,9 @@ impl KeepObjects for PyCollisionResult {
     }
 }
 
-/// Adds `obj()` to `objects` under `id` unless it holds `id` already.
-fn keep(objects: &mut ContactObjects, id: GeometryId, obj: impl FnOnce() -> Py<PyAny>) {
-    if let Err(i) = objects.binary_search_by_key(&id, |(i, _)| *i) {
-        objects.insert(i, (id, obj()));
-    }
-}
-
 impl PyCollisionResult {
     fn object(&self, py: Python<'_>, id: Option<GeometryId>) -> Option<Py<PyAny>> {
-        let i = self.1.binary_search_by_key(&id?, |(i, _)| *i).ok()?;
-        Some(self.1[i].1.clone_ref(py))
+        self.1.get(id?).map(|o| o.clone_ref(py))
     }
 
     fn contact(&self, py: Python<'_>, c: &Contact) -> PyContact {
@@ -703,7 +743,7 @@ query_result_class!(
             self.0.add_contact(c.0);
             for (id, obj) in [c.0.o1, c.0.o2].into_iter().zip(&c.1) {
                 if let (Some(id), Some(obj)) = (id, obj) {
-                    keep(&mut self.1, id, || obj.clone_ref(py));
+                    self.1.keep(id, || obj.clone_ref(py));
                 }
             }
         }
@@ -1139,7 +1179,7 @@ impl PyCollisionObject {
         let obj = Self {
             geometry: geometry.clone().unbind(),
             tf,
-            aabb: Py::new(py, PyAabb(Aabb::default()))?,
+            aabb: Py::new(py, PyAabb::from(Aabb::default()))?,
             unbounded: Arc::new(AtomicBool::new(is_unbounded(geometry))),
         };
         obj.init(py, compute_local_aabb)?;
@@ -1161,7 +1201,9 @@ impl PyCollisionObject {
     #[pyo3(name = "computeAABB")]
     fn compute_aabb(&self, py: Python<'_>) -> PyResult<()> {
         let aabb_local = Borrowed::new(self.geometry.bind(py).as_any())?.aabb_local;
-        self.aabb.bind(py).borrow_mut().0 = compute_world_aabb(&aabb_local, &self.tf);
+        self.aabb
+            .get()
+            .set(compute_world_aabb(&aabb_local, &self.tf));
         Ok(())
     }
 

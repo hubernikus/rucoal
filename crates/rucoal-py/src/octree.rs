@@ -87,7 +87,7 @@ impl PyOcTree {
 
     #[pyo3(name = "getRootBV")]
     fn get_root_bv(&self) -> PyAabb {
-        PyAabb(self.0.root_bv())
+        self.0.root_bv().into()
     }
 
     /// `[x, y, z, size, occupancy, threshold]` of each occupied leaf.

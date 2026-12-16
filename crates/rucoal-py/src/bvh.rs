@@ -385,12 +385,12 @@ impl PyBvhModelBase {
 
     #[getter]
     fn aabb_local(&self) -> PyAabb {
-        PyAabb(self.0.base().aabb_local)
+        self.0.base().aabb_local.into()
     }
 
     #[setter]
     fn set_aabb_local(&mut self, aabb: &Bound<'_, PyAabb>) {
-        self.0.base_mut().aabb_local = aabb.borrow().0;
+        self.0.base_mut().aabb_local = aabb.get().get();
     }
 
     #[getter]

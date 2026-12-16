@@ -50,3 +50,10 @@ def test_merge_expand_and_moves() -> None:
     r = rucoal.rotate(rucoal.AABB([1, 0, 0], [2, 1, 1]), [[c, -s, 0], [s, c, 0], [0, 0, 1]])
     assert r.min_ == pytest.approx([-1, 1, 0])
     assert r.max_ == pytest.approx([0, 2, 1])
+
+
+def test_overlap_into_itself() -> None:
+    """The intersection can be written into one of the boxes."""
+    a, b = rucoal.AABB([0, 0, 0], [2, 2, 2]), rucoal.AABB([1, 1, 1], [3, 3, 3])
+    assert a.overlap(b, a)
+    assert (a.min_, a.max_) == ([1, 1, 1], [2, 2, 2])

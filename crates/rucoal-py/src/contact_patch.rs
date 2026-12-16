@@ -20,6 +20,10 @@ py_enum!(PyContactPatchDirection = PatchDirection, "ContactPatchDirection" {
     Inverted = "INVERTED",
 });
 
+/// Sizes up to this are not probed: they fail to allocate only when the process is out of
+/// memory, where the allocation aborts like every other small allocation of the library.
+const PROBE_MIN_BYTES: usize = 1 << 20;
+
 /// Raises the error a C++ container raises where a Rust one would abort: `RuntimeError`
 /// for more than `isize::MAX` bytes, `MemoryError` if they cannot be allocated.
 fn check_alloc(bytes: Option<usize>) -> PyResult<()> {
@@ -27,6 +31,7 @@ fn check_alloc(bytes: Option<usize>) -> PyResult<()> {
         None => Err(PyRuntimeError::new_err(
             "cannot allocate more than isize::MAX bytes",
         )),
+        Some(b) if b <= PROBE_MIN_BYTES => Ok(()),
         Some(b) => Vec::<u8>::new()
             .try_reserve_exact(b)
             .map_err(|_| PyMemoryError::new_err(())),
