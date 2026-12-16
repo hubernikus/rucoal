@@ -194,6 +194,7 @@ fn origin_to_triangle(
 impl Gjk {
     /// GJK with at most `max_iterations` iterations and precision `tolerance` (> 0).
     #[must_use]
+    #[inline]
     pub fn new(max_iterations: usize, tolerance: f64) -> Self {
         let mut gjk = Self {
             distance_upper_bound: f64::MAX,
@@ -1060,11 +1061,15 @@ pub struct Epa {
     stock: SimplexFaceList,
     num_vertices: usize,
     iterations: usize,
+    /// Whether the storage is sized and the stock filled for the last reset; deferred
+    /// to the first run, as most solvers never need EPA.
+    storage_ready: bool,
 }
 
 impl Epa {
     /// EPA with at most `max_iterations` iterations and precision `tolerance`.
     #[must_use]
+    #[inline]
     pub fn new(max_iterations: usize, tolerance: f64) -> Self {
         let mut epa = Self {
             status: EpaStatus::DidNotRun,
@@ -1081,6 +1086,7 @@ impl Epa {
             stock: SimplexFaceList::default(),
             num_vertices: 0,
             iterations: 0,
+            storage_ready: false,
         };
         epa.reset(max_iterations, tolerance);
         epa
@@ -1092,16 +1098,17 @@ impl Epa {
         self.max_iterations
     }
 
-    /// Size of the vertex storage.
+    /// Size of the vertex storage for the current iteration limit: each iteration adds
+    /// 1 vertex and 2 faces to the initial tetrahedron.
     #[must_use]
-    pub fn get_num_max_vertices(&self) -> usize {
-        self.sv_store.len()
+    pub const fn get_num_max_vertices(&self) -> usize {
+        self.max_iterations + 4
     }
 
-    /// Size of the face storage.
+    /// Size of the face storage for the current iteration limit.
     #[must_use]
-    pub fn get_num_max_faces(&self) -> usize {
-        self.fc_store.len()
+    pub const fn get_num_max_faces(&self) -> usize {
+        2 * self.max_iterations + 4
     }
 
     /// Tolerance.
@@ -1128,15 +1135,10 @@ impl Epa {
         self.hull.count
     }
 
-    /// Prepares a new run, sizing the storage for `max_iterations`.
+    /// Prepares a new run with storage for `max_iterations`.
     pub fn reset(&mut self, max_iterations: usize, tolerance: f64) {
         self.max_iterations = max_iterations;
         self.tolerance = tolerance;
-        // Each iteration adds 1 vertex and 2 faces to the initial tetrahedron.
-        self.sv_store
-            .resize(max_iterations + 4, SimplexV::default());
-        self.fc_store
-            .resize(2 * max_iterations + 4, SimplexFace::default());
         self.status = EpaStatus::DidNotRun;
         self.normal = Vec3s::zeros();
         self.support_hint = SupportFuncGuess::zeros();
@@ -1146,12 +1148,25 @@ impl Epa {
         self.hull = SimplexFaceList::default();
         self.num_vertices = 0;
         self.stock = SimplexFaceList::default();
+        self.iterations = 0;
+        self.storage_ready = false;
+    }
+
+    /// Sizes the storage and fills the stock, once per reset.
+    fn prepare_storage(&mut self) {
+        if self.storage_ready {
+            return;
+        }
+        self.storage_ready = true;
+        self.sv_store
+            .resize(self.get_num_max_vertices(), SimplexV::default());
+        self.fc_store
+            .resize(self.get_num_max_faces(), SimplexFace::default());
         // Reverse order, so the stock shrinks from one end as the hull grows.
         let n = self.fc_store.len();
         for i in 0..n {
             self.stock.append(&mut self.fc_store, n - i - 1);
         }
-        self.iterations = 0;
     }
 
     /// Adds face `a b c` to the polytope; flags it ignored if the origin does not
@@ -1225,6 +1240,7 @@ impl Epa {
         shape: &mut MinkowskiDiff<'_>,
         guess: &Vec3s,
     ) -> EpaStatus {
+        self.prepare_storage();
         self.support_hint = gjk.support_hint;
         let enclosed_origin = gjk.enclose_origin(shape);
         let sidx = gjk.simplex.unwrap_or(gjk.current);
@@ -1567,5 +1583,37 @@ mod tests {
         assert!((epa.depth - 0.2).abs() < 1e-6);
         assert!((epa.normal - Vec3s::x()).norm() < 1e-6);
         assert!(epa.get_num_faces() >= 4 && epa.get_num_vertices() >= 4);
+    }
+
+    #[test]
+    fn epa_storage_deferred_to_run() {
+        let b = Box::new(1.0, 1.0, 1.0);
+        let tf = Transform3s::from_translation(Vec3s::new(0.8, 0.1, 0.05));
+        let mut md = MinkowskiDiff::new(
+            ShapeRef::Box(&b),
+            ShapeRef::Box(&b),
+            &Transform3s::identity(),
+            &tf,
+            SupportOptions::NoSweptSphere,
+        );
+        let guess = Vec3s::x();
+        let mut epa = Epa::new(64, 1e-6);
+        assert!(epa.sv_store.is_empty() && epa.fc_store.is_empty());
+        assert_eq!(
+            (epa.get_num_max_vertices(), epa.get_num_max_faces()),
+            (68, 132)
+        );
+        let mut runs = Vec::new();
+        for max_iterations in [64, 64, 8, 64] {
+            let mut gjk = Gjk::new(128, 1e-6);
+            gjk.evaluate(&mut md, &guess, &SupportFuncGuess::zeros());
+            epa.reset(max_iterations, 1e-6);
+            epa.evaluate(&mut gjk, &mut md, &-guess);
+            assert_eq!(epa.sv_store.len(), max_iterations + 4);
+            assert_eq!(epa.fc_store.len(), 2 * max_iterations + 4);
+            runs.push((epa.status, epa.depth, epa.normal, epa.get_num_faces()));
+        }
+        assert_eq!(runs[0], runs[1]);
+        assert_eq!(runs[0], runs[3]);
     }
 }

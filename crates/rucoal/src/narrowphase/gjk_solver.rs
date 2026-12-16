@@ -81,6 +81,7 @@ pub struct GjkSolver {
 
 impl Default for GjkSolver {
     /// Solver with default parameters. EPA gets no storage until a run needs it.
+    #[inline]
     fn default() -> Self {
         Self {
             gjk: Gjk::new(GJK_DEFAULT_MAX_ITERATIONS, GJK_DEFAULT_TOLERANCE),
@@ -123,15 +124,19 @@ impl PartialEq for GjkSolver {
 }
 
 impl GjkSolver {
+    #[inline]
     fn from_query(query: &QueryRequest) -> Self {
-        Self {
-            gjk: Gjk::new(query.gjk_max_iterations, query.gjk_tolerance),
-            epa: Epa::new(0, query.epa_tolerance),
-            ..Self::default()
-        }
+        // Reset in place: building new GJK and EPA states would copy the whole solver.
+        let mut solver = Self::default();
+        solver
+            .gjk
+            .reset(query.gjk_max_iterations, query.gjk_tolerance);
+        solver.epa.reset(0, query.epa_tolerance);
+        solver
     }
 
     /// Solver with the options of a distance request.
+    #[inline]
     #[must_use]
     pub fn from_distance_request(request: &DistanceRequest) -> Self {
         let mut solver = Self::from_query(&request.query);
@@ -140,6 +145,7 @@ impl GjkSolver {
     }
 
     /// Solver with the options of a collision request.
+    #[inline]
     #[must_use]
     pub fn from_collision_request(request: &CollisionRequest) -> Self {
         let mut solver = Self::from_query(&request.query);
