@@ -158,3 +158,4 @@ and through the Python bindings (`bench/compare.py`).
 
 BSD-3-Clause, see [LICENSE](https://github.com/hubernikus/rucoal/blob/main/LICENSE).
 Third-party notices are in [THIRD_PARTY_NOTICES](https://github.com/hubernikus/rucoal/blob/main/THIRD_PARTY_NOTICES).
+Algorithms are derived from the C++ library [coal](https://github.com/coal-library/coal) (BSD-3-Clause).
