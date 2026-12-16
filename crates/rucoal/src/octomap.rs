@@ -58,14 +58,15 @@ pub struct NodeRef {
 }
 
 /// Occupancy octree: each node holds the log-odds of its cell being occupied; an inner
-/// node holds the maximum of its children. Nodes live in an arena; pruning leaves the
-/// removed nodes unreachable.
+/// node holds the maximum of its children. Nodes live in an arena; pruned nodes are reused
+/// by later insertions, so repeated updates do not grow it.
 #[derive(Clone, Debug)]
 pub struct OcTree {
     resolution: f64,
     resolution_factor: f64,
     size_lookup: [f64; TREE_DEPTH as usize + 1],
     nodes: Vec<Node>,
+    free: Vec<NodeId>,
     root: NodeId,
     tree_size: usize,
     occ_prob_thres_log: f32,
@@ -84,6 +85,7 @@ impl OcTree {
             resolution_factor: 0.0,
             size_lookup: [0.0; TREE_DEPTH as usize + 1],
             nodes: Vec::new(),
+            free: Vec::new(),
             root: NO_NODE,
             tree_size: 0,
             occ_prob_thres_log: logodds(0.5),
@@ -247,8 +249,12 @@ impl OcTree {
     }
 
     fn push_node(&mut self, log_odds: f32) -> NodeId {
-        self.nodes.push(Node::new(log_odds));
         self.tree_size += 1;
+        if let Some(id) = self.free.pop() {
+            self.nodes[id as usize] = Node::new(log_odds);
+            return id;
+        }
+        self.nodes.push(Node::new(log_odds));
         #[expect(
             clippy::cast_possible_truncation,
             reason = "the arena stays far below 2^32 nodes"
@@ -289,6 +295,7 @@ impl OcTree {
         let n = &mut self.nodes[node as usize];
         n.log_odds = value;
         n.children = [NO_NODE; 8];
+        self.free.extend(children);
         self.tree_size -= 8;
         true
     }
@@ -767,6 +774,26 @@ mod tests {
         assert_eq!(tree.log_odds(leaves[0].id), logodds(0.971));
         assert_eq!(tree.size(), 16);
         assert_eq!(tree.coordinate(leaves[0].key, leaves[0].depth), [1.0; 3]);
+    }
+
+    #[test]
+    fn prune_and_expand_cycles_reuse_nodes() {
+        let mut tree = OcTree::new(0.1);
+        let corners = |k: i32| [1, 2, 4].map(|bit| if k & bit == 0 { 0.05 } else { 0.15 });
+        for _ in 0..10 {
+            for k in 0..8 {
+                let [x, y, z] = corners(k);
+                tree.update_node(x, y, z, true, false);
+            }
+        }
+        let arena = tree.nodes.len();
+        for _ in 0..100 {
+            tree.update_node(0.05, 0.05, 0.05, false, false);
+            assert_eq!(tree.size(), TREE_DEPTH as usize + 8);
+            tree.update_node(0.05, 0.05, 0.05, true, false);
+            assert_eq!(tree.size(), TREE_DEPTH as usize);
+        }
+        assert_eq!(tree.nodes.len(), arena);
     }
 
     #[test]
