@@ -265,7 +265,7 @@ def contact_points(c: Obj) -> list[Obj]:
 
 
 def test_contact_from_geometries(impl: ModuleType) -> None:
-    """Contact(o1, o2, b1, b2[, pos, normal, depth]) sets the fields and geometries as coal."""
+    """Contact(o1, o2, b1, b2[, pos, normal, depth]) sets fields and geometries as the reference."""
     for (geometries, ref), (got_geometries, got) in zip(
         built_contacts(REF), built_contacts(impl), strict=True
     ):

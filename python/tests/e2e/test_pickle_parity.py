@@ -99,7 +99,7 @@ ENUMS = [
 @pytest.mark.parametrize("protocol", [2, pickle.HIGHEST_PROTOCOL])
 @pytest.mark.parametrize("name", ENUMS)
 def test_enum(impl: ModuleType, name: str, protocol: int) -> None:
-    """Every enum member survives pickling and copying as the same member, as in coal."""
+    """Every enum member survives pickling and copying as the same member, as in the reference."""
     members = [k for k, v in vars(getattr(impl, name)).items() if type(v) is getattr(impl, name)]
     assert members
     for member in members:

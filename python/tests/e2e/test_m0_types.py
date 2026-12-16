@@ -203,7 +203,7 @@ ABSTRACT = [
 
 @pytest.mark.parametrize("name", ABSTRACT)
 def test_abstract_constructor_raises_runtime_error(impl: ModuleType, name: str) -> None:
-    """Classes Python cannot instantiate raise coal's RuntimeError, whatever the arguments."""
+    """Classes Python cannot instantiate raise the reference's RuntimeError for any arguments."""
     for m in (REF, impl):
         cls = getattr(m, name)
         for args in [(), (1.0,), (None, 2)]:
