@@ -1,9 +1,11 @@
 //! Bindings of `rucoal::bvh`: `BVHModelBase` and the `BVHModelOBB` and `BVHModelOBBRSS`
 //! classes built from Python.
 
+use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyTuple;
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyTuple, PyType};
 use rucoal::bvh::bvh_internal::return_code;
 use rucoal::bvh::{AnyBvhModel, BvhBuildState, BvhModelType};
 use rucoal::collision::NodeType;
@@ -105,6 +107,18 @@ impl PyBvhModelObbrss {
 /// Triangles from a sequence of `Triangle` objects or index triples, such as an `n x 3`
 /// integer array.
 fn triangles(seq: &Bound<'_, PyAny>) -> PyResult<Vec<Triangle>> {
+    // Negative indices take the generic path, which raises the extraction error.
+    if let Some(rows) = array_rows::<i64>(seq)
+        && let Some(tris) = rows
+            .iter()
+            .map(|r| {
+                let [a, b, c] = r.map(usize::try_from);
+                Some(Triangle::new(a.ok()?, b.ok()?, c.ok()?))
+            })
+            .collect()
+    {
+        return Ok(tris);
+    }
     seq.try_iter()?
         .map(|t| {
             let t = t?;
@@ -117,9 +131,30 @@ fn triangles(seq: &Bound<'_, PyAny>) -> PyResult<Vec<Triangle>> {
         .collect()
 }
 
+/// Rows of an `n x 3` numpy array of `T`, copied out of its buffer at once; `None` for
+/// any other object, including numpy subclasses and other buffers, which iterate
+/// differently.
+fn array_rows<T: Element>(obj: &Bound<'_, PyAny>) -> Option<Vec<[T; 3]>> {
+    static NDARRAY: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+    let py = obj.py();
+    let ndarray = NDARRAY.import(py, "numpy", "ndarray").ok()?;
+    if !obj.get_type().is(ndarray) {
+        return None;
+    }
+    let buf = PyBuffer::<T>::get(obj).ok()?;
+    if buf.shape().len() != 2 || buf.shape()[1] != 3 {
+        return None;
+    }
+    Some(buf.to_vec(py).ok()?.as_chunks::<3>().0.to_vec())
+}
+
 /// Points from a sequence of 3-vectors or an `n x 3` array.
-fn points(points: Vec<[f64; 3]>) -> Vec<Vec3s> {
-    points.into_iter().map(vec3).collect()
+fn points(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Vec3s>> {
+    let rows = match array_rows::<f64>(obj) {
+        Some(rows) => rows,
+        None => obj.extract::<Vec<[f64; 3]>>()?,
+    };
+    Ok(rows.into_iter().map(vec3).collect())
 }
 
 #[pymethods]
@@ -216,8 +251,12 @@ impl PyBvhModelBase {
     }
 
     #[pyo3(name = "addVertices")]
-    fn add_vertices(&mut self, ps: Vec<[f64; 3]>) -> i32 {
-        return_code(self.0.base_mut().add_vertices(&points(ps)))
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "pyo3 hands converted arguments over by value"
+    )]
+    fn add_vertices(&mut self, #[pyo3(from_py_with = points)] ps: Vec<Vec3s>) -> i32 {
+        return_code(self.0.base_mut().add_vertices(&ps))
     }
 
     #[pyo3(name = "addTriangle")]
@@ -235,8 +274,15 @@ impl PyBvhModelBase {
 
     /// Adds `ps`, and with `ts` triangles indexing them, as one sub-model.
     #[pyo3(name = "addSubModel", signature = (ps, ts = None))]
-    fn add_sub_model(&mut self, ps: Vec<[f64; 3]>, ts: Option<&Bound<'_, PyAny>>) -> PyResult<i32> {
-        let ps = points(ps);
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "pyo3 hands converted arguments over by value"
+    )]
+    fn add_sub_model(
+        &mut self,
+        #[pyo3(from_py_with = points)] ps: Vec<Vec3s>,
+        ts: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<i32> {
         let base = self.0.base_mut();
         Ok(return_code(match ts {
             Some(ts) => base.add_sub_model(&ps, &triangles(ts)?),
@@ -266,8 +312,12 @@ impl PyBvhModelBase {
     }
 
     #[pyo3(name = "replaceSubModel")]
-    fn replace_sub_model(&mut self, ps: Vec<[f64; 3]>) -> i32 {
-        return_code(self.0.base_mut().replace_sub_model(&points(ps)))
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "pyo3 hands converted arguments over by value"
+    )]
+    fn replace_sub_model(&mut self, #[pyo3(from_py_with = points)] ps: Vec<Vec3s>) -> i32 {
+        return_code(self.0.base_mut().replace_sub_model(&ps))
     }
 
     #[pyo3(name = "endReplaceModel", signature = (refit = true, bottomup = true))]
