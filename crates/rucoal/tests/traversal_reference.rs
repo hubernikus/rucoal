@@ -1,7 +1,20 @@
 //! Mesh-mesh and mesh-shape collision and distance against the C++ library.
 //!
-//! `data/gen_traversal_reference.cpp` writes the meshes, the cases and per supported
-//! volume type and case one result row of `data/traversal_reference.rs`. Contact counts and
+//! `data/traversal_reference.rs` was generated once from the reference library 3.0.3; do not
+//! edit it. It holds the meshes, the cases and per supported volume type and case one result
+//! row, matrices row-major, transforms as rotation then translation:
+//!
+//! - `MESHES`: number of vertices and triangles, vertices, triangles.
+//! - `CASES`: shape (-1 for the second mesh), tf1, tf2, security margin, max contacts.
+//! - `COLLIDE`: bv, case, number of contacts, distance lower bound, then per contact b1, b2,
+//!   penetration depth, normal, nearest points.
+//! - `DISTANCE`: bv, case, minimum distance, b1, b2, nearest points, normal (NaN for
+//!   mesh-mesh).
+//! - `SHAPE_BVS`: half-space (0) or plane (1) at the identity, raw normal, offset, AABB min
+//!   and max, then the distances of the 16-, 18- and 24-DOP.
+//!
+//! Volume types are numbered AABB, OBB, RSS, kIOS, OBBRSS, KDOP16, KDOP18, KDOP24 from 0;
+//! queries a type does not support have no row. Contact counts and
 //! primitive indices must match exactly, values to `TOL`. The volumes of half-spaces and
 //! planes with normals along the polytope directions must match exactly.
 
@@ -87,7 +100,7 @@ mod tests {
         m
     }
 
-    /// The generator's shapes, in its order.
+    /// The shapes the cases index, in their order.
     struct Shapes {
         r#box: Box,
         sphere: Sphere,
@@ -136,7 +149,7 @@ mod tests {
         }
     }
 
-    /// Evaluates `$body` with `$s` bound to the shape of generator index `$i`.
+    /// Evaluates `$body` with `$s` bound to the shape of index `$i`.
     macro_rules! with_shape {
         ($shapes:expr, $i:expr, |$s:ident| $body:expr) => {
             match $i {
@@ -373,7 +386,7 @@ mod tests {
 
     type Query = fn(&[f64], &[Mesh], &Shapes, &[Case]);
 
-    /// Runs `$query` with the volume type of generator index `$bv`.
+    /// Runs `$query` with the volume type of index `$bv`.
     macro_rules! per_bv {
         ($query:ident, $bv:expr) => {
             match $bv {

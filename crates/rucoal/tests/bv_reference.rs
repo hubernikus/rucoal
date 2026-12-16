@@ -1,7 +1,25 @@
 //! Bounding volumes against reference values from the C++ library.
 //!
-//! `data/gen_bv_reference.cpp` writes the inputs and outputs of each case as one
-//! row of `data/bv_reference.rs`, in the order listed above each table there.
+//! `data/bv_reference.rs` was generated once from the reference library 3.0.3; do not edit it.
+//! Each row holds the inputs and outputs of one case, in this order (`inputs | outputs`):
+//!
+//! - `OBB`: b1, b2, p, r0, t0, margin, break | overlap, `overlap_req`, sqr, contain, b1 + b2,
+//!   b1 + p, overlap(r0, t0), `overlap_req(r0, t0)`, sqr.
+//! - `RSS`: b1, b2, p, r0, t0, margin | distance, P, Q, overlap, contain, b1 + p, b1 + b2,
+//!   distance(r0, t0), P, Q, overlap(r0, t0), `overlap_req(r0, t0)`, sqr.
+//! - `KIOS`: k1, k2, p, r0, t0, margin, break | overlap, `overlap_req`, sqr, distance, P, Q,
+//!   contain, k1 + p, k1 + k2, overlap(r0, t0), `overlap_req(r0, t0)`, sqr, distance(r0, t0),
+//!   P, Q.
+//! - `KDOP16`, `KDOP18`, `KDOP24`: a1, b1, a2, b2, p, t, margin, break | k1 and k2 built from
+//!   the corner pairs, overlap, `overlap_req`, sqr, inside(p), k1 + k2, k1 + p,
+//!   `translate(k1, t)`, center, size.
+//! - `CONVERT`: aabb, tf (R, T), obb, rss | AABB->AABB, AABB->OBB, AABB->RSS, OBB->AABB,
+//!   OBB->OBB, OBB->RSS, RSS->AABB, RSS->OBB, RSS->RSS, AABB->RSS local.
+//!
+//! Matrices are row-major, booleans 0 or 1, and `sqr` is the squared distance the overlap
+//! with a request reports. Volumes are flat: AABB min, max; OBB axes, center, extents; RSS
+//! axes, center, two lengths, radius; kIOS number of spheres, five spheres (center, radius),
+//! OBB; k-DOP its distances.
 
 use rucoal::bv::aabb::{Aabb, ConvertBv};
 use rucoal::bv::kdop::Kdop;

@@ -708,6 +708,7 @@ fn format_g6(v: f64) -> String {
 mod tests {
     use super::*;
 
+    // Written once by the octomap library from the updates in `fixture_updates`; do not edit.
     const FIXTURE: &[u8] = include_bytes!("../tests/data/octree.bt");
 
     fn fixture_updates(tree: &mut OcTree) {
