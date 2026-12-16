@@ -116,10 +116,20 @@ pub(crate) fn check_pair(
             node_type2: n2,
         });
     }
-    match o1.missing_data().or_else(|| o2.missing_data()) {
-        Some(msg) => Err(Error::InvalidArgument(msg)),
-        None => Ok(swap),
+    // Only these types can lack data; keeps the check off the shape-shape hot path.
+    let may_lack = |n| n == NodeType::GeomConvex || is_bv(n) || is_hfield(n);
+    if may_lack(n1) || may_lack(n2) {
+        return missing_data(o1, o2).map_or(Ok(swap), Err);
     }
+    Ok(swap)
+}
+
+#[cold]
+#[inline(never)]
+fn missing_data(o1: AnyGeometryRef<'_>, o2: AnyGeometryRef<'_>) -> Option<Error> {
+    o1.missing_data()
+        .or_else(|| o2.missing_data())
+        .map(Error::InvalidArgument)
 }
 
 /// Collision of a mesh and any shape but a triangle; `None` for a triangle.
