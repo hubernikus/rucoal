@@ -548,7 +548,7 @@ impl ComputeBv<Aabb> for Sphere {
 }
 
 impl ComputeBv<Aabb> for Ellipsoid {
-    /// The radii are rotated without absolute values, as the reference does.
+    /// The radii are rotated without absolute values, so the box can be too small.
     fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
         Ok(centred_aabb(tf, tf.rotation() * self.radii))
     }
@@ -835,9 +835,9 @@ impl ComputeBv<Kios> for Plane {
 /// indices of its lower and upper bounds, the factor of the offset, and whether the
 /// normal points to the upper side.
 ///
-/// The case order and the indices follow the reference exactly, including a sign test
-/// that can never pass and, for a plane in a 16-DOP, a lower bound written to the wrong
-/// direction.
+/// The first matching case wins. The `n0 == n2` case tests the sign of `n1`, which is 0
+/// there, so it always writes the lower bound; for a plane in a 16-DOP, the `n1 == n2`
+/// case writes its lower bound to direction 6 instead of 5.
 #[expect(clippy::float_cmp, reason = "exact direction tests of the polytope")]
 fn kdop_direction<const N: usize>(n: &Vec3s, plane: bool) -> Option<(usize, usize, f64, bool)> {
     let h = N / 2;

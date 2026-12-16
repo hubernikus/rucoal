@@ -204,7 +204,7 @@ pub(crate) fn move_to_world<BV: Bv>(
         return;
     };
     let transformed: Vec<Vec3s> = vertices.iter().map(|p| tf.transform(p)).collect();
-    // The sequence is valid for a built model; like the reference, failures are ignored.
+    // The sequence is valid for a built model, so its status codes are ignored.
     let _ = model.base.begin_replace_model();
     let _ = model.base.replace_sub_model(&transformed);
     let _ = model.end_replace_model(use_refit, refit_bottomup);
@@ -532,8 +532,8 @@ pub struct MeshDistanceTraversalNode<'a, BV, RT> {
     pub result: &'a mut DistanceResult,
     /// Test counters.
     pub stats: TraversalStatistics,
-    /// Relative error of the stopping test. Taken from a default request, not from
-    /// `request`, as in the reference.
+    /// Relative error of the stopping test, taken from a default request and not from
+    /// `request`.
     pub rel_err: f64,
     /// Absolute error of the stopping test, in metres; see `rel_err`.
     pub abs_err: f64,

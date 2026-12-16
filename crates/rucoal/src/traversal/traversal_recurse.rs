@@ -161,8 +161,8 @@ struct Bvt {
     b2: usize,
 }
 
-/// Min-heap of pairs on `d`, with the sift order of the common binary heap algorithms so
-/// pairs with equal bounds come out in the reference order.
+/// Min-heap of pairs on `d` with the hole-based sift of the common binary heap
+/// algorithms, which fixes the order in which pairs with equal bounds come out.
 #[derive(Default)]
 struct BvtQueue {
     heap: Vec<Bvt>,
@@ -340,7 +340,7 @@ mod tests {
     use super::{Bvt, BvtQueue};
 
     #[test]
-    fn queue_breaks_ties_like_the_reference_heap() {
+    fn queue_breaks_ties_like_a_hole_sift_binary_heap() {
         let ds = [3.0, 1.0, 2.0, 1.0, 3.0, 0.0, 2.0, 1.0, 1.0, 2.0, 0.0, 3.0];
         let mut q = BvtQueue::default();
         let mut order = Vec::new();
