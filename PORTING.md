@@ -162,7 +162,7 @@ A `v*` tag publishes to PyPI and crates.io and creates a GitHub release with SHA
 
 One-time setup:
 - GitHub: create the environment `release` (Settings, Environments).
-  Limiting its deployment tags to `v*` keeps other refs from publishing.
+  Limit its deployments to tags matching `v*`, so no branch can publish.
   It has no required reviewer, so a pushed `v*` tag publishes right away.
 - PyPI: on project `rucoal`, Publishing, add a GitHub trusted publisher: owner `hubernikus`, repository `rucoal`, workflow `release.yaml`, environment `release`.
 - crates.io: on crate `rucoal`, Settings, Trusted Publishing, add GitHub: owner `hubernikus`, repository `rucoal`, workflow `release.yaml`, environment `release`.
