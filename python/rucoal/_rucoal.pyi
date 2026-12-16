@@ -10,8 +10,8 @@ from typing_extensions import deprecated
 
 type Vec3 = Sequence[float]
 type Mat3 = Sequence[Sequence[float]]
-# A bool argument; numpy bools, integers, enums and None (false) are taken too.
-type _Bool = SupportsIndex | np.bool | None
+# A bool argument; integers, enums and None (false) are taken too.
+type _Bool = int | _IntEnum | None
 
 # Methods every enum has; not a runtime class. Members act as the integer they stand for:
 # operators give plain integers.

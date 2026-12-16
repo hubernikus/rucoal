@@ -199,8 +199,8 @@ macro_rules! int_enum_methods {
     };
 }
 
-/// A bool argument that also takes integers, the int-like enums and `None`, as the
-/// reference's bool arguments do.
+/// A bool argument that also takes integers, this package's enums and `None`, as the
+/// reference's bool arguments do; other types, numpy scalars included, raise `TypeError`.
 #[derive(Clone, Copy)]
 struct IntBool(bool);
 
@@ -211,14 +211,15 @@ impl FromPyObject<'_, '_> for IntBool {
         if obj.is_none() {
             return Ok(Self(false));
         }
-        if let Ok(b) = obj.extract::<bool>() {
-            return Ok(Self(b));
+        let ty = obj.get_type();
+        let is_enum = ty.module()? == "rucoal" && ty.hasattr("__int__")?;
+        if obj.is_instance_of::<PyInt>() || is_enum {
+            return Ok(Self(obj.is_truthy()?));
         }
-        if let Ok(int) = obj.cast::<PyInt>() {
-            return Ok(Self(int.is_truthy()?));
-        }
-        let index = obj.py().import("operator")?.call_method1("index", (obj,))?;
-        Ok(Self(index.is_truthy()?))
+        Err(PyTypeError::new_err(format!(
+            "expected bool, int or None, got {}",
+            ty.name()?
+        )))
     }
 }
 

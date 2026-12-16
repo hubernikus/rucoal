@@ -2,7 +2,6 @@
 
 import pickle
 
-import numpy as np
 import pytest
 
 import rucoal
@@ -35,12 +34,3 @@ def test_pickle_keeps_members(protocol: int) -> None:
     back = pickle.loads(pickle.dumps(union, protocol))  # noqa: S301 -- data pickled here
     assert type(back) is rucoal.CollisionRequestFlag
     assert int(back) == UNION
-
-
-def test_bool_field_takes_numpy() -> None:
-    """Bool fields keep taking numpy bools and integers."""
-    request = rucoal.CollisionRequest()
-    request.enable_contact = np.bool_(False)  # noqa: FBT003 -- numpy's bool constructor
-    assert request.enable_contact is False
-    request.enable_contact = np.int64(2)
-    assert request.enable_contact is True

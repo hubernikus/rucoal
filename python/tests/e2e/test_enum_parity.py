@@ -5,6 +5,7 @@ import pickle
 from collections.abc import Callable
 from types import ModuleType
 
+import numpy as np
 import pytest
 from _parity import REF, Obj
 
@@ -69,6 +70,14 @@ BOOL_FIELDS = [
     ("CollisionRequest", "enable_timings"),
     ("DistanceRequest", "enable_signed_distance"),
 ]
+
+
+class Index:
+    """Not an integer, but convertible to one."""
+
+    def __index__(self) -> int:
+        """Return 1."""
+        return 1
 
 
 def repr_of(value: Obj) -> str:
@@ -187,7 +196,7 @@ def test_bool_fields_take_ints(impl: ModuleType, cls: str, field: str) -> None:
         setattr(got, field, got_value)
         setattr(ref, field, ref_value)
         assert getattr(got, field) is getattr(ref, field), (field, got_value)
-    for wrong in [1.0, "yes"]:
+    for wrong in [1.0, "yes", np.True_, np.int64(1), Index()]:
         for m in (impl, REF):
             with pytest.raises(TypeError):
                 setattr(getattr(m, cls)(), field, wrong)
