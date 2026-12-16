@@ -17,5 +17,5 @@ Each occupied leaf is a box;
 octrees collide with and measure distances to shapes, meshes and other octrees.
 
 ```python
---8 < --"examples/heightfield_octree.py"
+--8<-- "examples/heightfield_octree.py"
 ```

@@ -20,7 +20,7 @@ A manager also queries one object, or the objects of a second manager, against i
 === "Python"
 
     ```python
-    --8 < --"examples/broadphase.py"
+    --8<-- "examples/broadphase.py"
     ```
 
 === "Rust"

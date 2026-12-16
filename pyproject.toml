@@ -31,6 +31,8 @@ filterwarnings = ["error"]
 line-length = 100
 target-version = "py312"
 src = ["python"]
+# The formatter would break the snippet include lines in the docs code blocks.
+extend-exclude = ["docs/**/*.md"]
 
 [tool.ruff.lint]
 select = ["ALL"]

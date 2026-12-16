@@ -27,7 +27,7 @@ and EPA once GJK finds them intersecting.
 === "Python"
 
     ```python
-    --8 < --"examples/distance.py"
+    --8<-- "examples/distance.py"
     ```
 
 === "Rust"

@@ -18,7 +18,7 @@ Each contact names the triangles involved (`b1`, `b2`).
 === "Python"
 
     ```python
-    --8 < --"examples/mesh_collision.py"
+    --8<-- "examples/mesh_collision.py"
     ```
 
 === "Rust"
