@@ -11,8 +11,9 @@ PIN := $(if $(BENCH_CPU),taskset -c $(BENCH_CPU),)
 MATURIN_TARGET := CARGO_TARGET_DIR=target/maturin
 NO_PY := $(if $(filter 0,$(PYTHON)),--exclude rucoal-py,)
 
-# Docs tools live in a venv on the cargo registry volume, one per requirements version.
-DOCS_VENV := /opt/rust/cargo/registry/docs-venv-$(shell sha256sum docs/requirements.txt | cut -c1-12)
+# Docs tools live in a venv on the cargo registry volume, one per Python and requirements
+# version: a venv does not survive a Python upgrade of the image.
+DOCS_VENV := /opt/rust/cargo/registry/docs-venv-$(shell { python3 --version; cat docs/requirements.txt; } | sha256sum | cut -c1-12)
 
 .PHONY: build wheel fmt lint test ci bench media docs docs-serve
 
