@@ -203,10 +203,14 @@ jobs:
           merge-multiple: true
       - run: cd dist && sha256sum -- * > SHA256SUMS
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest
         with:
           subject-checksums: dist/SHA256SUMS
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" attestation.sigstore.json
+          gh release create "$TAG" dist/* attestation.sigstore.json --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes
