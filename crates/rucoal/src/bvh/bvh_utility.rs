@@ -131,7 +131,7 @@ pub fn get_covariance(
 #[expect(clippy::similar_names, reason = "min/max pairs per axis")]
 #[expect(
     clippy::too_many_lines,
-    reason = "one pass per growth step, as the reference"
+    reason = "the scan, growth and corner passes share the projected points"
 )]
 pub fn get_radius_and_origin_and_rectangle_size(
     ps: &[Vec3s],
