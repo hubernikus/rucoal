@@ -141,16 +141,16 @@ impl<O: BroadPhaseObject> BroadPhaseCollisionManager<O> for DynamicAABBTreeColli
     }
 
     fn update(&mut self) -> Result<(), Error> {
-        // Storage order instead of the table's: the same leaves, read sequentially.
-        for (obj, bv) in self.dtree.leaves_mut() {
-            let aabb = obj.aabb();
-            // From the local copy: reading the volume back from the node stalls on the store.
-            let volume = aabb.volume();
-            *bv = aabb;
-            if volume <= 0.0 {
-                return Err(Error::InvalidArgument(
-                    "The bounding volume has a negative volume.",
-                ));
+        // Table entries are distinct live leaves, so equal counts mean the table holds every
+        // leaf and storage order, read sequentially, refreshes the same boxes. An object
+        // registered twice leaves an extra leaf that keeps its box.
+        if self.table.len() == self.dtree.size() {
+            for (obj, bv) in self.dtree.leaves_mut() {
+                store_box(bv, obj.aabb())?;
+            }
+        } else {
+            for (obj, &node) in &self.table {
+                store_box(&mut self.dtree.node_mut(node).bv, obj.aabb())?;
             }
         }
         let height = self.dtree.refit_height();
@@ -235,6 +235,19 @@ impl<O: BroadPhaseObject> BroadPhaseCollisionManager<O> for DynamicAABBTreeColli
     fn size(&self) -> usize {
         self.dtree.size()
     }
+}
+
+/// Stores `aabb` in `bv`; fails if it has no volume.
+fn store_box<BV: BoundingVolume>(bv: &mut BV, aabb: BV) -> Result<(), Error> {
+    // From the local copy: reading the volume back from the node stalls on the store.
+    let volume = aabb.volume();
+    *bv = aabb;
+    if volume <= 0.0 {
+        return Err(Error::InvalidArgument(
+            "The bounding volume has a negative volume.",
+        ));
+    }
+    Ok(())
 }
 
 /// An object with its box and unboundedness, read once for all the tests of a query.
