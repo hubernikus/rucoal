@@ -207,14 +207,30 @@ impl BvhModelBase {
     }
 
     /// Writes the next vertices; writes past the last vertex are dropped but counted, so
-    /// ending fails.
+    /// ending fails. A convex polytope sharing the vertices sees the new ones.
     fn write_next(&mut self, ps: &[Vec3s]) {
+        // Released while writing, so the write does not copy the vertices for it.
+        let convex_shares = self.convex.as_mut().is_some_and(|c| {
+            let shares = c
+                .base
+                .points
+                .as_ref()
+                .zip(self.vertices.as_ref())
+                .is_some_and(|(p, v)| Arc::ptr_eq(p, v));
+            if shares {
+                c.base.points = None;
+            }
+            shares
+        });
         let vertices = shared_mut(&mut self.vertices);
         for p in ps {
             if let Some(v) = vertices.get_mut(self.num_vertex_updated) {
                 *v = *p;
             }
             self.num_vertex_updated += 1;
+        }
+        if let Some(c) = self.convex.as_mut().filter(|_| convex_shares) {
+            c.base.points.clone_from(&self.vertices);
         }
     }
 
@@ -326,7 +342,8 @@ impl BvhModelBase {
     /// Sets `convex` to the polytope of the vertices and triangles, unless it is set.
     ///
     /// It does not check that the model is convex. With `share_memory` the polytope shares
-    /// the vertex and triangle vectors; vertices replaced later are copied on write.
+    /// the vertex and triangle vectors, so it sees vertices replaced or updated later; its
+    /// other data is not recomputed.
     /// Does nothing without vertices or triangles.
     ///
     /// # Errors
@@ -1007,6 +1024,39 @@ mod tests {
         assert_eq!(m.base.prev_vertices.as_deref(), Some(&ps));
         for p in ps.iter().chain(&moved) {
             assert!(inside(&m.get_bv(0).bv.obb, p));
+        }
+    }
+
+    #[test]
+    fn shared_convex_sees_replaced_and_updated_vertices() {
+        let (ps, _) = square();
+        let points = |m: &BvhModel<Obbrss>| {
+            m.base
+                .convex
+                .as_ref()
+                .and_then(|c| c.base.points.as_deref().cloned())
+        };
+        for share in [false, true] {
+            let mut m = built();
+            assert_eq!(m.base.build_convex_representation(share), Ok(()));
+            let moved: Vec<Vec3s> = ps.iter().map(|p| p * 2.0).collect();
+            assert_eq!(m.base.begin_replace_model(), Ok(()));
+            assert_eq!(m.base.replace_sub_model(&moved), Ok(()));
+            assert_eq!(m.end_replace_model(true, true), Ok(()));
+            assert_eq!(points(&m), Some(if share { &moved } else { &ps }).cloned());
+            // The first update writes new vectors; the second writes the shared one again.
+            for (k, writes_shared) in [(3.0, false), (4.0, true)] {
+                let next: Vec<Vec3s> = ps.iter().map(|p| p * k).collect();
+                assert_eq!(m.base.begin_update_model(), Ok(()));
+                assert_eq!(m.base.update_sub_model(&next), Ok(()));
+                assert_eq!(m.end_update_model(true, true), Ok(()));
+                let want = match (share, writes_shared) {
+                    (false, _) => &ps,
+                    (true, false) => &moved,
+                    (true, true) => &next,
+                };
+                assert_eq!(points(&m).as_ref(), Some(want));
+            }
         }
     }
 
