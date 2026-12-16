@@ -19,6 +19,7 @@ from _parity import (
     same_point_sets,
     scene,
     transform,
+    z_axis,
 )
 
 Patch = tuple[float, np.ndarray, int, dict[str, list[np.ndarray]]]
@@ -240,3 +241,33 @@ def test_unsupported_pair(impl: ModuleType) -> None:
             m.computeContactPatch(tri, m.Transform3s(), model, m.Transform3s(), cres, preq, pres)
         with pytest.raises(ValueError, match="not yet supported"):
             m.ComputeContactPatch(model, tri)
+
+
+# Convex with a 3 x 3 grid as its bottom face and an apex above: on a half-space, its
+# support set has several points on each row, which the patch's 2D hull sorts by angle
+# with ties, so the result depends on the vertex order.
+GRID_RING = [(-0.2, -0.2), (0.0, -0.2), (0.2, -0.2), (0.2, 0.0)]
+GRID_RING += [(-x, -y) for x, y in GRID_RING]
+GRID_ORDERS = [list(np.random.default_rng(seed).permutation(8)) for seed in range(8)]
+
+
+def grid_convex(m: ModuleType, order: list[int]) -> Obj:
+    """Return the grid convex with its ring vertices in the given order, then centre and apex."""
+    points = [(*GRID_RING[i], 0.0) for i in order] + [(0.0, 0.0, 0.0), (0.0, 0.0, 0.3)]
+    at = {ring: k for k, ring in enumerate(order)}
+    ring = [at[i] for i in range(8)]
+    tris = [(8, ring[(i + 1) % 8], ring[i]) for i in range(8)]
+    tris += [(ring[i], ring[(i + 1) % 8], 9) for i in range(8)]
+    return convex(m, np.array(points), np.array(tris))
+
+
+@pytest.mark.parametrize("order", range(len(GRID_ORDERS)))
+@pytest.mark.parametrize("angle_rad", [0.0, np.pi / 2, 0.3])
+def test_grid_face_on_halfspace(impl: ModuleType, order: int, angle_rad: float) -> None:
+    """Rows of colinear support points give the same patch as coal, degenerate or not."""
+    rows = []
+    for m in (REF, impl):
+        g1, g2 = grid_convex(m, GRID_ORDERS[order]), m.Halfspace(z_axis(), 0.0)
+        tf1 = transform(m, rot(2, angle_rad), np.array([0.0, 0.0, -0.01]))
+        rows.append(run_patches(m, g1, tf1, g2, m.Transform3s(), functor=False))
+    compare(*rows, pair_tol("Convex", "Halfspace", REF.CollisionRequest()), f"order {order}")

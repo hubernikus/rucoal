@@ -853,7 +853,7 @@ pub fn compute_support_set_convex_hull(cloud: &mut [Vec2s], cvx_hull: &mut Vec<V
     let v = cloud[0];
     cvx_hull.push(v);
     // By angle around v; colinear or equal points nearest first.
-    insertion_sort_by(&mut cloud[1..], |p1, p2| {
+    stable_sort_by(&mut cloud[1..], &|p1: &Vec2s, p2: &Vec2s| {
         let d = (p1.x - v.x) * (p2.y - v.y) - (p1.y - v.y) * (p2.x - v.x);
         if d.abs() <= DUMMY_PRECISION {
             return (p1 - v).norm_squared() <= (p2 - v).norm_squared();
@@ -886,9 +886,121 @@ pub fn compute_support_set_convex_hull(cloud: &mut [Vec2s], cvx_hull: &mut Vec<V
     }
 }
 
-/// Stable insertion sort; unlike `sort_by`, it accepts a "less" predicate that is true
-/// both ways for equal points.
-fn insertion_sort_by<T: Copy>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
+/// Sorts `v` with the comparisons of the GNU C++ library's `std::stable_sort`: each half
+/// merge sorted from insertion-sorted runs of 7, then the halves merged.
+///
+/// The hull's "less" predicate is true both ways for ties and not transitive when points
+/// lie on both sides of the first point, so only this exact sequence of comparisons gives
+/// the same order, and thus the same hull.
+fn stable_sort_by<T: Copy, F: Fn(&T, &T) -> bool>(v: &mut [T], less: &F) {
+    let len = v.len();
+    let mid = len.div_ceil(2);
+    let mut buf = Vec::with_capacity(mid);
+    merge_sort_with_buffer(&mut v[..mid], &mut buf, less);
+    merge_sort_with_buffer(&mut v[mid..], &mut buf, less);
+    buf.clear();
+    if mid <= len - mid {
+        // Forward merge of the first half, moved to the buffer, with the second half.
+        buf.extend_from_slice(&v[..mid]);
+        let (mut i, mut j) = (0, mid);
+        while i < buf.len() && j < len {
+            if less(&v[j], &buf[i]) {
+                v[i + j - mid] = v[j];
+                j += 1;
+            } else {
+                v[i + j - mid] = buf[i];
+                i += 1;
+            }
+        }
+        let k = i + j - mid;
+        v[k..k + buf.len() - i].copy_from_slice(&buf[i..]);
+        return;
+    }
+    // Backward merge of the first half with the second half, moved to the buffer.
+    buf.extend_from_slice(&v[mid..]);
+    let Some(mut j) = buf.len().checked_sub(1) else {
+        return;
+    };
+    let (mut i, mut k) = (mid - 1, len);
+    loop {
+        k -= 1;
+        if less(&buf[j], &v[i]) {
+            v[k] = v[i];
+            if i == 0 {
+                v[k - j - 1..k].copy_from_slice(&buf[..=j]);
+                return;
+            }
+            i -= 1;
+        } else {
+            v[k] = buf[j];
+            if j == 0 {
+                return;
+            }
+            j -= 1;
+        }
+    }
+}
+
+/// Insertion sorts runs of 7, then merges runs of doubling length back and forth between
+/// `v` and `buf`.
+fn merge_sort_with_buffer<T: Copy, F: Fn(&T, &T) -> bool>(v: &mut [T], buf: &mut Vec<T>, less: &F) {
+    const CHUNK: usize = 7;
+    for chunk in v.chunks_mut(CHUNK) {
+        insertion_sort_by(chunk, less);
+    }
+    buf.clear();
+    buf.extend_from_slice(v);
+    let mut step = CHUNK;
+    while step < v.len() {
+        merge_sort_loop(v, buf, step, less);
+        step *= 2;
+        merge_sort_loop(buf, v, step, less);
+        step *= 2;
+    }
+}
+
+/// Merges the consecutive runs of length `step` of `src` pairwise into `dst`.
+fn merge_sort_loop<T: Copy, F: Fn(&T, &T) -> bool>(
+    src: &[T],
+    dst: &mut [T],
+    step: usize,
+    less: &F,
+) {
+    let len = src.len();
+    let mut f = 0;
+    while len - f >= 2 * step {
+        move_merge(
+            &src[f..f + step],
+            &src[f + step..f + 2 * step],
+            &mut dst[f..f + 2 * step],
+            less,
+        );
+        f += 2 * step;
+    }
+    let s = step.min(len - f);
+    move_merge(&src[f..f + s], &src[f + s..len], &mut dst[f..len], less);
+}
+
+/// Merges `first` and `second` into `out`, taking from `second` when its element is
+/// "less".
+fn move_merge<T: Copy, F: Fn(&T, &T) -> bool>(first: &[T], second: &[T], out: &mut [T], less: &F) {
+    let (mut i, mut j) = (0, 0);
+    while i < first.len() && j < second.len() {
+        if less(&second[j], &first[i]) {
+            out[i + j] = second[j];
+            j += 1;
+        } else {
+            out[i + j] = first[i];
+            i += 1;
+        }
+    }
+    let rest = first.len() + j;
+    out[i + j..rest].copy_from_slice(&first[i..]);
+    out[rest..].copy_from_slice(&second[j..]);
+}
+
+/// Insertion sort that moves an element before every element it is "less" than.
+fn insertion_sort_by<T: Copy, F: Fn(&T, &T) -> bool>(v: &mut [T], less: &F) {
     for i in 1..v.len() {
         let val = v[i];
         if less(&val, &v[0]) {
@@ -1046,6 +1158,71 @@ pub(crate) mod tests {
         let mut tri = vec![pt(0.0, 1.0), pt(1.0, 0.0), pt(0.0, 0.0)];
         compute_support_set_convex_hull(&mut tri, &mut hull);
         assert_eq!(hull, [pt(1.0, 0.0), pt(0.0, 1.0), pt(0.0, 0.0)]);
+    }
+
+    #[test]
+    fn convex_hull_sorts_ties_as_gnu_stable_sort() {
+        // Points on both sides of the first point on its row make the angle order cyclic;
+        // the expected hulls are those the GNU C++ `std::stable_sort` gives.
+        let cloud = |xy: &[(f64, f64)]| -> Vec<Vec2s> {
+            xy.iter().map(|&(x, y)| Vec2s::new(x, y)).collect()
+        };
+        let mut hull = Vec::new();
+        let mut small = cloud(&[
+            (0.0, 2.0),
+            (0.0, 1.0),
+            (1.0, 1.0),
+            (-1.0, 0.0),
+            (-2.0, 0.0),
+            (0.0, 0.0),
+            (2.0, 2.0),
+            (1.0, 1.0),
+            (-2.0, 2.0),
+            (1.0, 0.0),
+        ]);
+        compute_support_set_convex_hull(&mut small, &mut hull);
+        let want = cloud(&[
+            (-1.0, 0.0),
+            (0.0, 0.0),
+            (1.0, 0.0),
+            (2.0, 2.0),
+            (-2.0, 2.0),
+            (-2.0, 0.0),
+        ]);
+        assert_eq!(hull, want);
+        // Over 14 points to sort, so runs are merged within each half.
+        let mut large = cloud(&[
+            (-3.0, 2.0),
+            (-1.0, 1.0),
+            (-1.0, 1.0),
+            (0.0, 0.0),
+            (0.0, 1.0),
+            (1.0, 2.0),
+            (0.0, 1.0),
+            (1.0, 2.0),
+            (2.0, 0.0),
+            (-1.0, 1.0),
+            (-1.0, 0.0),
+            (0.0, 2.0),
+            (-3.0, 1.0),
+            (-2.0, 2.0),
+            (1.0, 0.0),
+            (-2.0, 0.0),
+            (2.0, 1.0),
+            (0.0, 1.0),
+        ]);
+        compute_support_set_convex_hull(&mut large, &mut hull);
+        let want = cloud(&[
+            (0.0, 0.0),
+            (1.0, 0.0),
+            (2.0, 0.0),
+            (2.0, 1.0),
+            (1.0, 2.0),
+            (-3.0, 2.0),
+            (-3.0, 1.0),
+            (-2.0, 0.0),
+        ]);
+        assert_eq!(hull, want);
     }
 
     #[test]
