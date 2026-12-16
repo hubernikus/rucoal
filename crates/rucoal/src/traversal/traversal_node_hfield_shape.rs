@@ -243,7 +243,7 @@ fn bin_correction(
         let face_point_a = points[face_triangle[0]];
         let face_normal = triangle_normal(&face_triangle, points);
         let mut hint = 0;
-        // The support includes the swept-sphere radius of the shape, as computed by hand.
+        // The depth below the face counts the swept-sphere radius of the shape.
         let local_support = get_support(
             shape,
             &-(shape_pose.rotation().transpose() * face_normal),
