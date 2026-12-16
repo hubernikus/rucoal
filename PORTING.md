@@ -160,6 +160,8 @@ A `v*` tag publishes to PyPI and crates.io and creates a GitHub release with SHA
 4. Push the tag: `git push origin vX.Y.Z`.
 
 Nothing is built or published if the tag differs from the workspace version.
+If one registry fails after the other published, use "Re-run failed jobs".
+"Re-run all jobs" fails, since both registries reject an existing version.
 
 One-time setup:
 - GitHub: create the environment `release` (Settings, Environments).
