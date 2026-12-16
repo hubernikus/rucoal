@@ -35,7 +35,7 @@ fn shared<T>(v: Option<&Arc<Vec<T>>>) -> &[T] {
 }
 
 /// Mesh or point cloud data of a BVH model, without the hierarchy.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct BvhModelBase {
     /// Vertices.
@@ -48,6 +48,8 @@ pub struct BvhModelBase {
     pub build_state: BvhBuildState,
     /// Convex polytope of the vertices, once built by
     /// [`BvhModelBase::build_convex_representation`] or [`BvhModelBase::build_convex_hull`].
+    /// Copies and serialized models do not carry it.
+    #[cfg_attr(feature = "serde", serde(skip))]
     pub convex: Option<Convex<Triangle>>,
     /// Box around the vertices in the model frame, set by
     /// [`BvhModelBase::compute_local_aabb`].
@@ -57,6 +59,23 @@ pub struct BvhModelBase {
     /// Largest distance of a vertex from `aabb_center`.
     pub aabb_radius: f64,
     num_vertex_updated: usize,
+}
+
+impl Clone for BvhModelBase {
+    /// Copy of the data and the bounding box, without the convex polytope.
+    fn clone(&self) -> Self {
+        Self {
+            vertices: self.vertices.clone(),
+            tri_indices: self.tri_indices.clone(),
+            prev_vertices: self.prev_vertices.clone(),
+            build_state: self.build_state,
+            convex: None,
+            aabb_local: self.aabb_local,
+            aabb_center: self.aabb_center,
+            aabb_radius: self.aabb_radius,
+            num_vertex_updated: self.num_vertex_updated,
+        }
+    }
 }
 
 impl PartialEq for BvhModelBase {
