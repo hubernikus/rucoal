@@ -15,11 +15,7 @@ use rucoal::bvh::{Bv, BvhModel, SplitMethodType};
 use rucoal::math::{Matrix3s, Transform3s, Triangle, Vec3s};
 use rucoal::shape::geometric_shapes_utility::MassProperties;
 
-#[expect(
-    clippy::excessive_precision,
-    clippy::unreadable_literal,
-    reason = "generated round-trip values"
-)]
+#[expect(clippy::unreadable_literal, reason = "generated round-trip values")]
 #[rustfmt::skip]
 #[path = "data/bvh_reference.rs"]
 mod data;
@@ -196,10 +192,7 @@ fn check<BV: Bv + Flat>(mesh: &Mesh, row: &[f64]) {
     );
     assert_eq!(got.len(), want.len(), "{what}: length");
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
-        assert!(
-            (g - w).abs() <= TOL,
-            "{what} value {i}: got {g}, want {w}"
-        );
+        assert!((g - w).abs() <= TOL, "{what} value {i}: got {g}, want {w}");
     }
 }
 
