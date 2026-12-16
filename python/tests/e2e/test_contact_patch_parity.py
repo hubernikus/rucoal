@@ -361,7 +361,7 @@ OVERSIZED = {
 
 @pytest.mark.parametrize("case", OVERSIZED)
 def test_oversized_storage_raises(impl: ModuleType, case: str) -> None:
-    """Storage too large to allocate raises the exception coal's does instead of aborting."""
+    """Storage too large to allocate raises the reference's exception instead of aborting."""
     error, make = OVERSIZED[case]
     for m in (REF, impl):
         with pytest.raises(error):

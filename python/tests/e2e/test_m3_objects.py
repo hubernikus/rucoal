@@ -244,5 +244,5 @@ def contact_owner_rows(m: ModuleType) -> dict[str, list[int]]:
 
 
 def test_contact_objects(impl: ModuleType) -> None:
-    """Contact.o1 and Contact.o2 are the queried geometries, not copies, in coal's order."""
+    """Contact.o1 and Contact.o2 are the queried geometries, not copies, in reference order."""
     assert contact_owner_rows(impl) == contact_owner_rows(REF)
