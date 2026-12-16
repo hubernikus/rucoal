@@ -1,12 +1,21 @@
-//! Volume, inertia, centre of mass, inflation, signed distance and bounding vertices of shapes,
-//! as `impl` blocks on the structs of [`super::geometric_shapes`].
+//! Volume, inertia, centre of mass, inflation, signed distance, bounding vertices and
+//! bounding volumes of shapes, as `impl` blocks on the structs of [`super::geometric_shapes`].
 
 use std::f64::consts::PI;
 
 use super::geometric_shapes::{
-    Box, Capsule, Cone, Cylinder, Ellipsoid, Halfspace, Plane, Sphere, TriangleP,
+    Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Halfspace, Plane, ShapeBase, Sphere,
+    TriangleP,
 };
 use crate::Error;
+use crate::bv::aabb::Aabb;
+use crate::bv::kdop::Kdop;
+use crate::bv::kios::{Kios, KiosSphere};
+use crate::bv::obb::Obb;
+use crate::bv::obbrss::Obbrss;
+use crate::bv::rss::Rss;
+use crate::bvh::bv_fitter::Fit;
+use crate::math::tools::generate_coordinate_system;
 use crate::math::{Matrix3s, Transform3s, Vec3s};
 
 const TOO_SMALL: Error =
@@ -487,6 +496,475 @@ impl Plane {
             base: self.base,
             ..h
         })
+    }
+}
+
+/// Bounding volume of a shape in a pose.
+pub trait ComputeBv<BV> {
+    /// Volume of type `BV` around `self` in pose `tf`.
+    ///
+    /// # Errors
+    /// [`Error::InvalidArgument`] for a shape with a swept-sphere radius where the volume
+    /// does not support it.
+    fn compute_bv(&self, tf: &Transform3s) -> Result<BV, Error>;
+}
+
+const SWEPT_SPHERE: Error = Error::InvalidArgument("Swept-sphere radius not yet supported.");
+
+fn check_no_swept_sphere(base: ShapeBase) -> Result<(), Error> {
+    if base.swept_sphere_radius() > 0.0 {
+        Err(SWEPT_SPHERE)
+    } else {
+        Ok(())
+    }
+}
+
+/// Box `T +/- delta`.
+fn centred_aabb(tf: &Transform3s, delta: Vec3s) -> Aabb {
+    let t = tf.translation();
+    Aabb {
+        min: t - delta,
+        max: t + delta,
+    }
+}
+
+/// Half extents of a cone or cylinder of `radius` and `half_length` rotated by `r`.
+fn round_extent(r: &Matrix3s, radius: f64, half_length: f64) -> Vec3s {
+    Vec3s::from_fn(|i, _| {
+        (r[(i, 0)] * radius).abs() + (r[(i, 1)] * radius).abs() + (r[(i, 2)] * half_length).abs()
+    })
+}
+
+impl ComputeBv<Aabb> for Box {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
+        Ok(centred_aabb(tf, tf.rotation().abs() * self.half_side))
+    }
+}
+
+impl ComputeBv<Aabb> for Sphere {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
+        Ok(centred_aabb(tf, Vec3s::repeat(self.radius)))
+    }
+}
+
+impl ComputeBv<Aabb> for Ellipsoid {
+    /// The radii are rotated without absolute values, as the reference does.
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
+        Ok(centred_aabb(tf, tf.rotation() * self.radii))
+    }
+}
+
+impl ComputeBv<Aabb> for Capsule {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
+        let delta = tf.rotation().column(2).abs() * self.half_length + Vec3s::repeat(self.radius);
+        Ok(centred_aabb(tf, delta))
+    }
+}
+
+impl ComputeBv<Aabb> for Cone {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
+        Ok(centred_aabb(
+            tf,
+            round_extent(tf.rotation(), self.radius, self.half_length),
+        ))
+    }
+}
+
+impl ComputeBv<Aabb> for Cylinder {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
+        Ok(centred_aabb(
+            tf,
+            round_extent(tf.rotation(), self.radius, self.half_length),
+        ))
+    }
+}
+
+impl ComputeBv<Aabb> for ConvexBase {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
+        let mut bv = Aabb::default();
+        for p in convex_points(self) {
+            bv += tf.rotation() * p + tf.translation();
+        }
+        Ok(bv)
+    }
+}
+
+impl ComputeBv<Aabb> for TriangleP {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
+        Ok(Aabb::from_three_points(
+            &tf.transform(&self.a),
+            &tf.transform(&self.b),
+            &tf.transform(&self.c),
+        ))
+    }
+}
+
+/// Index of the axis `n` is aligned with, if any.
+fn aligned_axis(n: &Vec3s) -> Option<usize> {
+    if n[1] == 0.0 && n[2] == 0.0 {
+        Some(0)
+    } else if n[0] == 0.0 && n[2] == 0.0 {
+        Some(1)
+    } else if n[0] == 0.0 && n[1] == 0.0 {
+        Some(2)
+    } else {
+        None
+    }
+}
+
+fn unbounded_aabb() -> Aabb {
+    Aabb {
+        min: Vec3s::repeat(-f64::MAX),
+        max: Vec3s::repeat(f64::MAX),
+    }
+}
+
+impl ComputeBv<Aabb> for Halfspace {
+    /// Bounded on one side only when the normal is aligned with an axis.
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
+        let new_s = self.transform(tf);
+        let (n, d) = (new_s.n, new_s.d);
+        let mut bv = unbounded_aabb();
+        if let Some(i) = aligned_axis(&n) {
+            if n[i] < 0.0 {
+                bv.min[i] = -d;
+            } else if n[i] > 0.0 {
+                bv.max[i] = d;
+            }
+        }
+        Ok(bv)
+    }
+}
+
+impl ComputeBv<Aabb> for Plane {
+    /// Flat only when the normal is aligned with an axis.
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
+        let new_s = self.transform(tf);
+        let (n, d) = (new_s.n, new_s.d);
+        let mut bv = unbounded_aabb();
+        if let Some(i) = aligned_axis(&n) {
+            if n[i] < 0.0 {
+                bv.min[i] = -d;
+                bv.max[i] = -d;
+            } else if n[i] > 0.0 {
+                bv.min[i] = d;
+                bv.max[i] = d;
+            }
+        }
+        Ok(bv)
+    }
+}
+
+/// Box with `axes` and half extents `extent` centred at `to`.
+const fn obb(axes: Matrix3s, to: Vec3s, extent: Vec3s) -> Obb {
+    Obb { axes, to, extent }
+}
+
+impl ComputeBv<Obb> for Box {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Obb, Error> {
+        check_no_swept_sphere(self.base)?;
+        Ok(obb(*tf.rotation(), *tf.translation(), self.half_side))
+    }
+}
+
+impl ComputeBv<Obb> for Sphere {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Obb, Error> {
+        check_no_swept_sphere(self.base)?;
+        Ok(obb(
+            Matrix3s::identity(),
+            *tf.translation(),
+            Vec3s::repeat(self.radius),
+        ))
+    }
+}
+
+impl ComputeBv<Obb> for Capsule {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Obb, Error> {
+        check_no_swept_sphere(self.base)?;
+        Ok(obb(
+            *tf.rotation(),
+            *tf.translation(),
+            Vec3s::new(self.radius, self.radius, self.half_length + self.radius),
+        ))
+    }
+}
+
+impl ComputeBv<Obb> for Cone {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Obb, Error> {
+        check_no_swept_sphere(self.base)?;
+        Ok(obb(
+            *tf.rotation(),
+            *tf.translation(),
+            Vec3s::new(self.radius, self.radius, self.half_length),
+        ))
+    }
+}
+
+impl ComputeBv<Obb> for Cylinder {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Obb, Error> {
+        check_no_swept_sphere(self.base)?;
+        Ok(obb(
+            *tf.rotation(),
+            *tf.translation(),
+            Vec3s::new(self.radius, self.radius, self.half_length),
+        ))
+    }
+}
+
+impl ComputeBv<Obb> for ConvexBase {
+    /// The box fitted to the points in the local frame, then moved by `tf`.
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Obb, Error> {
+        check_no_swept_sphere(self.base)?;
+        let mut bv = Obb::fit(convex_points(self));
+        bv.axes = tf.rotation() * bv.axes;
+        bv.to = tf.rotation() * bv.to + tf.translation();
+        Ok(bv)
+    }
+}
+
+/// Infinite box: a half-space has no tighter oriented box.
+fn unbounded_obb() -> Obb {
+    obb(
+        Matrix3s::identity(),
+        Vec3s::zeros(),
+        Vec3s::repeat(f64::MAX),
+    )
+}
+
+/// Infinite swept rectangle.
+fn unbounded_rss() -> Rss {
+    Rss {
+        axes: Matrix3s::identity(),
+        tr: Vec3s::zeros(),
+        length: [f64::MAX; 2],
+        radius: f64::MAX,
+    }
+}
+
+/// Volume with one infinite sphere around the box `obb`.
+fn unbounded_kios(obb: Obb) -> Kios {
+    let mut bv = Kios {
+        num_spheres: 1,
+        obb,
+        ..Kios::default()
+    };
+    bv.spheres[0] = KiosSphere {
+        o: Vec3s::zeros(),
+        r: f64::MAX,
+    };
+    bv
+}
+
+impl ComputeBv<Obb> for Halfspace {
+    fn compute_bv(&self, _tf: &Transform3s) -> Result<Obb, Error> {
+        check_no_swept_sphere(self.base)?;
+        Ok(unbounded_obb())
+    }
+}
+
+impl ComputeBv<Rss> for Halfspace {
+    fn compute_bv(&self, _tf: &Transform3s) -> Result<Rss, Error> {
+        check_no_swept_sphere(self.base)?;
+        Ok(unbounded_rss())
+    }
+}
+
+impl ComputeBv<Obbrss> for Halfspace {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Obbrss, Error> {
+        Ok(Obbrss {
+            obb: self.compute_bv(tf)?,
+            rss: self.compute_bv(tf)?,
+        })
+    }
+}
+
+impl ComputeBv<Kios> for Halfspace {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Kios, Error> {
+        Ok(unbounded_kios(self.compute_bv(tf)?))
+    }
+}
+
+/// Axes `(n, u, v)` of a plane with normal `n`, and the plane point closest to the origin,
+/// both moved by `tf`.
+fn plane_frame(s: &Plane, tf: &Transform3s) -> (Matrix3s, Vec3s) {
+    let n = tf.rotation() * s.n;
+    let (u, v) = generate_coordinate_system(&n);
+    (
+        Matrix3s::from_columns(&[n, u, v]),
+        tf.transform(&(s.n * s.d)),
+    )
+}
+
+impl ComputeBv<Obb> for Plane {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Obb, Error> {
+        check_no_swept_sphere(self.base)?;
+        let (axes, to) = plane_frame(self, tf);
+        Ok(obb(axes, to, Vec3s::new(0.0, f64::MAX, f64::MAX)))
+    }
+}
+
+impl ComputeBv<Rss> for Plane {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Rss, Error> {
+        check_no_swept_sphere(self.base)?;
+        let (axes, tr) = plane_frame(self, tf);
+        Ok(Rss {
+            axes,
+            tr,
+            length: [f64::MAX; 2],
+            radius: 0.0,
+        })
+    }
+}
+
+impl ComputeBv<Obbrss> for Plane {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Obbrss, Error> {
+        Ok(Obbrss {
+            obb: self.compute_bv(tf)?,
+            rss: self.compute_bv(tf)?,
+        })
+    }
+}
+
+impl ComputeBv<Kios> for Plane {
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Kios, Error> {
+        Ok(unbounded_kios(self.compute_bv(tf)?))
+    }
+}
+
+/// Direction of a half-space or plane normal `n` among the polytope directions: the
+/// indices of its lower and upper bounds, the factor of the offset, and whether the
+/// normal points to the upper side.
+///
+/// The case order and the indices follow the reference exactly, including a sign test
+/// that can never pass and, for a plane in a 16-DOP, a lower bound written to the wrong
+/// direction.
+#[expect(clippy::float_cmp, reason = "exact direction tests of the polytope")]
+fn kdop_direction<const N: usize>(n: &Vec3s, plane: bool) -> Option<(usize, usize, f64, bool)> {
+    let h = N / 2;
+    let dir = |i: usize, scale: f64, positive: bool| Some((i, h + i, scale, positive));
+    if let Some(i) = aligned_axis(n) {
+        dir(i, 1.0, n[i] > 0.0)
+    } else if n[2] == 0.0 && n[0] == n[1] {
+        dir(3, n[0] * 2.0, n[0] > 0.0)
+    } else if n[1] == 0.0 && n[0] == n[2] {
+        dir(4, n[0] * 2.0, n[1] > 0.0)
+    } else if n[0] == 0.0 && n[1] == n[2] {
+        let lower = if plane && N == 16 { 6 } else { 5 };
+        Some((lower, h + 5, n[1] * 2.0, n[1] > 0.0))
+    } else if n[2] == 0.0 && n[0] + n[1] == 0.0 {
+        dir(6, n[0] * 2.0, n[0] > 0.0)
+    } else if n[1] == 0.0 && n[0] + n[2] == 0.0 {
+        dir(7, n[0] * 2.0, n[0] > 0.0)
+    } else if N >= 18 && n[0] == 0.0 && n[1] + n[2] == 0.0 {
+        dir(8, n[1] * 2.0, n[1] > 0.0)
+    } else if N >= 24 && n[0] + n[2] == 0.0 && n[0] + n[1] == 0.0 {
+        dir(9, n[0] * 3.0, n[0] > 0.0)
+    } else if N >= 24 && n[0] + n[1] == 0.0 && n[1] + n[2] == 0.0 {
+        dir(10, n[0] * 3.0, n[0] > 0.0)
+    } else if N >= 24 && n[0] + n[1] == 0.0 && n[0] + n[2] == 0.0 {
+        dir(11, n[1] * 3.0, n[1] > 0.0)
+    } else {
+        None
+    }
+}
+
+/// Polytope unbounded in every direction.
+fn unbounded_kdop<const N: usize>() -> Kdop<N> {
+    let mut bv = Kdop::<N>::default();
+    for i in 0..N {
+        *bv.dist_mut(i) = if i < N / 2 { -f64::MAX } else { f64::MAX };
+    }
+    bv
+}
+
+impl<const N: usize> ComputeBv<Kdop<N>> for Halfspace {
+    /// Bounded on one side only when the normal is one of the polytope directions.
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Kdop<N>, Error> {
+        check_no_swept_sphere(self.base)?;
+        let new_s = self.transform(tf);
+        let (n, d) = (new_s.n, new_s.d);
+        let mut bv = unbounded_kdop::<N>();
+        if let Some((lower, upper, scale, positive)) = kdop_direction::<N>(&n, false) {
+            // Axis directions store `d` on the upper and `-d` on the lower side.
+            let axis = lower < 3;
+            if positive {
+                *bv.dist_mut(upper) = if axis { d } else { scale * d };
+            } else {
+                *bv.dist_mut(lower) = if axis { -d } else { scale * d };
+            }
+        }
+        Ok(bv)
+    }
+}
+
+impl<const N: usize> ComputeBv<Kdop<N>> for Plane {
+    /// Flat only when the normal is one of the polytope directions.
+    fn compute_bv(&self, tf: &Transform3s) -> Result<Kdop<N>, Error> {
+        check_no_swept_sphere(self.base)?;
+        let new_s = self.transform(tf);
+        let (n, d) = (new_s.n, new_s.d);
+        let mut bv = unbounded_kdop::<N>();
+        if let Some((lower, upper, scale, positive)) = kdop_direction::<N>(&n, true) {
+            let value = if lower < 3 {
+                if positive { d } else { -d }
+            } else {
+                scale * d
+            };
+            *bv.dist_mut(lower) = value;
+            *bv.dist_mut(upper) = value;
+        }
+        Ok(bv)
+    }
+}
+
+/// The points of a convex polytope.
+fn convex_points(s: &ConvexBase) -> &[Vec3s] {
+    s.points
+        .as_deref()
+        .map_or(&[], |p| &p[..s.num_points as usize])
+}
+
+/// Volumes without a closed form: fitted to the shape's bounding vertices.
+macro_rules! fitted_bv {
+    ($bv:ty: $($shape:ty),* $(,)?) => {$(
+        impl ComputeBv<$bv> for $shape {
+            fn compute_bv(&self, tf: &Transform3s) -> Result<$bv, Error> {
+                check_no_swept_sphere(self.base)?;
+                Ok(<$bv as Fit>::fit(&self.bound_vertices(tf)))
+            }
+        }
+    )*};
+}
+
+fitted_bv!(Obb: Ellipsoid, TriangleP);
+fitted_bv!(Rss: Box, Sphere, Ellipsoid, Capsule, Cone, Cylinder, ConvexBase, TriangleP);
+fitted_bv!(Obbrss: Box, Sphere, Ellipsoid, Capsule, Cone, Cylinder, ConvexBase, TriangleP);
+fitted_bv!(Kios: Box, Sphere, Ellipsoid, Capsule, Cone, Cylinder, ConvexBase, TriangleP);
+
+/// Polytopes fitted to the shape's bounding vertices.
+macro_rules! fitted_kdop {
+    ($($shape:ty),* $(,)?) => {$(
+        impl<const N: usize> ComputeBv<Kdop<N>> for $shape {
+            fn compute_bv(&self, tf: &Transform3s) -> Result<Kdop<N>, Error> {
+                check_no_swept_sphere(self.base)?;
+                Ok(<Kdop<N> as Fit>::fit(&self.bound_vertices(tf)))
+            }
+        }
+    )*};
+}
+
+fitted_kdop!(
+    Box, Sphere, Ellipsoid, Capsule, Cone, Cylinder, ConvexBase, TriangleP
+);
+
+impl ConvexBase {
+    /// The points in pose `tf`.
+    #[must_use]
+    pub fn bound_vertices(&self, tf: &Transform3s) -> Vec<Vec3s> {
+        convex_points(self)
+            .iter()
+            .map(|p| tf.transform(p))
+            .collect()
     }
 }
 
