@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from os import PathLike
-from typing import ClassVar, Self, final, overload
+from typing import ClassVar, Self, final, overload, type_check_only
 
 import numpy as np
 from numpy.typing import NDArray
@@ -634,7 +634,7 @@ class DynamicAABBTreeCollisionManager(BroadPhaseCollisionManager):
 
 # ---------------------------------------------------------------- hfield.rs
 
-# Methods shared by the height field classes; only in the stub, the module has no such class.
+@type_check_only
 class _HeightField(CollisionGeometry):
     def getXDim(self) -> float: ...
     def getYDim(self) -> float: ...
