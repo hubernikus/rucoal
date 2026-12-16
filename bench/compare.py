@@ -7,6 +7,7 @@ With --native, a column adds the Rust bench's median for the same case.
 """
 
 import argparse
+import gc
 import importlib.metadata
 import math
 import platform
@@ -318,6 +319,8 @@ def main() -> None:
     parser.add_argument("--native", type=Path, help="output of the Rust bench")
     args = parser.parse_args()
     native = read_native(args.native) if args.native else {}
+    # As timeit does: a collection landing in one side's block would skew that sample.
+    gc.disable()
     out = sys.stdout
     cpu = next(
         (
