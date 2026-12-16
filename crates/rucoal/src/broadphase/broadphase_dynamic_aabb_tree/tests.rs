@@ -286,6 +286,14 @@ fn halfspaces_use_their_exact_overlap() {
     );
 }
 
+#[test]
+fn query_holds_the_box_and_unboundedness() {
+    let sphere = Obj::sphere(0, Vec3s::new(1.0, 2.0, 3.0), 0.5);
+    let query = Query::new(&sphere);
+    assert!(query.obj == &sphere && query.bv == sphere.aabb() && !query.unbounded);
+    assert!(Query::new(&Obj::halfspace(1, Vec3s::z(), 0.0)).unbounded);
+}
+
 /// Exact sphere distance; keeps the smallest and stops at contact.
 struct SphereDistance {
     calls: usize,

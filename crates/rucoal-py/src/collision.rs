@@ -1,5 +1,8 @@
 //! Bindings of `rucoal::collision`: requests, results, contacts, objects and the queries.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use pyo3::PyClass;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -889,6 +892,14 @@ pub(crate) struct PyCollisionObject {
     pub(crate) geometry: Py<PyCollisionGeometry>,
     pub(crate) tf: Transform3s,
     pub(crate) aabb: Py<PyAabb>,
+    /// Whether the geometry is a half-space or a plane; shared with broad phase managers,
+    /// which read it without the interpreter.
+    pub(crate) unbounded: Arc<AtomicBool>,
+}
+
+/// Whether `geometry` is a half-space or a plane, whose boxes are infinite.
+fn is_unbounded(geometry: &Bound<'_, PyCollisionGeometry>) -> bool {
+    geometry.is_instance_of::<PyHalfspace>() || geometry.is_instance_of::<PyPlane>()
 }
 
 impl PyCollisionObject {
@@ -936,6 +947,7 @@ impl PyCollisionObject {
             geometry: geometry.clone().unbind(),
             tf,
             aabb: Py::new(py, PyAabb(Aabb::default()))?,
+            unbounded: Arc::new(AtomicBool::new(is_unbounded(geometry))),
         };
         obj.init(py, compute_local_aabb)?;
         Ok(obj)
@@ -1015,6 +1027,8 @@ impl PyCollisionObject {
     ) -> PyResult<()> {
         if !geometry.is(&self.geometry) {
             self.geometry = geometry.clone().unbind();
+            self.unbounded
+                .store(is_unbounded(geometry), Ordering::Relaxed);
             self.init(py, compute_local_aabb)?;
         }
         Ok(())
