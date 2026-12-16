@@ -11,7 +11,11 @@ PIN := $(if $(BENCH_CPU),taskset -c $(BENCH_CPU),)
 MATURIN_TARGET := CARGO_TARGET_DIR=target/maturin
 NO_PY := $(if $(filter 0,$(PYTHON)),--exclude rucoal-py,)
 
-.PHONY: build wheel fmt lint test ci bench
+# Docs tools live in a venv on the cargo registry volume, one per Python and requirements
+# version: a venv does not survive a Python upgrade of the image.
+DOCS_VENV := /opt/rust/cargo/registry/docs-venv-$(shell { python3 --version; cat docs/requirements.txt; } | sha256sum | cut -c1-12)
+
+.PHONY: build wheel fmt lint test ci bench media docs docs-serve
 
 build:
 	cargo build --workspace --all-targets --all-features $(NO_PY)
@@ -39,6 +43,7 @@ endif
 
 test: build
 	cargo test --workspace --all-features $(NO_PY)
+	for e in crates/rucoal/examples/*.rs; do cargo run -q -p rucoal --example "$$(basename "$$e" .rs)" >/dev/null; done
 ifneq ($(PYTHON),0)
 	$(MATURIN_TARGET) pytest
 endif
@@ -50,3 +55,21 @@ bench:
 	$(PIN) cargo bench -p rucoal --bench queries | tee target/bench_native.tsv
 	$(MATURIN_TARGET) maturin develop --release
 	OPENBLAS_NUM_THREADS=1 $(PIN) python bench/compare.py --native target/bench_native.tsv
+
+$(DOCS_VENV)/.installed: docs/requirements.txt
+	python3 -m venv $(DOCS_VENV)
+	$(DOCS_VENV)/bin/pip install -q -r docs/requirements.txt
+	touch $@
+
+# Renders docs/media and checks it; fails on a missing, oversized, blank, clipped or
+# non-deterministic animation.
+media: $(DOCS_VENV)/.installed
+	$(MATURIN_TARGET) maturin develop -q --release --skip-install
+	PYTHONPATH=python $(DOCS_VENV)/bin/python docs/render/render.py docs/media
+
+docs: media
+	$(DOCS_VENV)/bin/mkdocs build --strict
+
+# Live reload on port 8000; RUCOAL_PORT=8000 ./dev.sh make docs-serve publishes it.
+docs-serve: media
+	$(DOCS_VENV)/bin/mkdocs serve -a 0.0.0.0:8000

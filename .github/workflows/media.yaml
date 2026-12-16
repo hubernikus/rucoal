@@ -1,0 +1,39 @@
+name: Media
+# Renders the docs media and builds the site when the code or pages they use change.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/media.yaml
+      - Makefile
+      - crates/**
+      - README.md
+      - docs/**
+      - examples/**
+      - mkdocs.yml
+      - python/rucoal/*.pyi
+permissions: {}
+concurrency:
+  group: media-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  media:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The CI workflow saves the dev image under this key.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: image
+        with:
+          path: ${{ runner.temp }}/rucoal-dev.tar
+          key: image-${{ runner.os }}-${{ hashFiles('Dockerfile', '.dockerignore', 'pyproject.toml') }}
+      - name: Load the dev image
+        if: steps.image.outputs.cache-hit == 'true'
+        run: docker load -i "$RUNNER_TEMP/rucoal-dev.tar"
+      - name: Render the media and build the site
+        env:
+          RUCOAL_SKIP_IMAGE_BUILD: ${{ steps.image.outputs.cache-hit == 'true' && '1' || '0' }}
+        run: ./dev.sh make docs
