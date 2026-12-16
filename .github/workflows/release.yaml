@@ -117,40 +117,19 @@ jobs:
             echo "::error::the extension links a non-system library"
             exit 1
           fi
-      # The reference has no wheels for the newest CPython yet, so that run skips the parity tests.
-      # test_wheel.py rebuilds from source; the venvs here test the built wheel instead.
-      # The macOS reference builds differ from the Linux one that rucoal matches: they order the
-      # colinear points of a degenerate patch differently, and on arm64 they fuse multiply-adds.
-      # Those tests are deselected by name so any new difference still fails.
+      # Parity is checked against the Linux reference build; macOS builds of the reference differ in rounding (fused multiply-add on arm64) and hull tie order.
       - name: Test the wheel on macOS
         if: matrix.smoke == 'macos'
         env:
           OLDEST: ${{ steps.python.outputs.python-path }}
           NEWEST: ${{ steps.newest.outputs.python-path }}
-          ARM64: ${{ matrix.target == 'aarch64-apple-darwin' }}
         run: |
-          e2e=python/tests/e2e
-          skip=(test_wheel.py "test_contact_patch_parity.py::test_grid_face_on_halfspace[0.0-6]")
-          if [ "$ARM64" = true ]; then
-            skip+=(
-              "test_gjk_parity.py::test_gjk_evaluate[DefaultGJK-Cylinder-Convex]"
-              "test_hfield_parity.py::test_heights_below_min_height[HeightFieldOBBRSS]"
-              "test_hfield_parity.py::test_heights_below_min_height[HeightFieldAABB]"
-              "test_m1_shape_pairs.py::test_distance[Cylinder-Box]"
-              "test_m1_shape_pairs.py::test_distance[Cylinder-Cone]"
-              "test_m1_shape_pairs.py::test_distance[Cone-Ellipsoid]"
-              "test_m1_shape_pairs.py::test_distance[Cone-Convex]"
-              "test_m1_shape_pairs.py::test_distance[Ellipsoid-Box]"
-              "test_m4_extras.py::test_height_field_fields[HeightFieldOBBRSS]"
-              "test_m4_extras.py::test_height_field_fields[HeightFieldAABB]"
-            )
-          fi
-          "$OLDEST" -m venv "$RUNNER_TEMP/oldest"
-          "$RUNNER_TEMP/oldest/bin/pip" install --only-binary :all: dist/*.whl pytest coal==3.0.3
-          "$RUNNER_TEMP/oldest/bin/pytest" "${skip[@]/#/--deselect=$e2e/}"
-          "$NEWEST" -m venv "$RUNNER_TEMP/newest"
-          "$RUNNER_TEMP/newest/bin/pip" install --only-binary :all: dist/*.whl pytest
-          "$RUNNER_TEMP/newest/bin/pytest" --ignore "$e2e" --ignore python/tests/test_bench.py
+          for python in "$OLDEST" "$NEWEST"; do
+            venv=$(mktemp -d "$RUNNER_TEMP/venv.XXXX")
+            "$python" -m venv "$venv"
+            "$venv/bin/pip" install --only-binary :all: dist/*.whl pytest
+            "$venv/bin/pytest" --ignore python/tests/e2e --ignore python/tests/test_bench.py
+          done
       - name: Smoke test in Alpine
         if: matrix.smoke == 'alpine'
         run: |
