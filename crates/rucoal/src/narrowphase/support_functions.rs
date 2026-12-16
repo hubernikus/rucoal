@@ -5,7 +5,9 @@
 
 use std::sync::OnceLock;
 
-use crate::math::{DUMMY_PRECISION, Vec3s};
+use crate::collision::contact_patch::SupportSet;
+use crate::math::transform::construct_orthonormal_basis_from_vector;
+use crate::math::{DUMMY_PRECISION, Vec2s, Vec3s};
 use crate::shape::{Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Sphere, TriangleP};
 
 /// Whether support points include the swept-sphere radius of the shapes.
@@ -29,6 +31,8 @@ pub struct ShapeSupportData {
     pub visited: Vec<bool>,
     /// Last support direction, used to warm-start the convex support function.
     pub last_dir: Vec3s,
+    /// Support set points before their convex hull is taken; for boxes and convexes.
+    pub polygon: Vec<Vec2s>,
 }
 
 /// A shape GJK and EPA can work on, borrowed.
@@ -467,6 +471,440 @@ pub fn get_convex_support(
     }
 }
 
+// ============================================================================
+// Support sets
+// ============================================================================
+
+/// Point `p` of the shape frame as a 2D point of the support set's plane.
+fn set_point(support_set: &SupportSet, p: &Vec3s) -> Vec2s {
+    let q = support_set.tf.inverse_transform(p);
+    Vec2s::new(q.x, q.y)
+}
+
+/// `p` plus the swept-sphere radius along `dir` if `options` asks for it.
+fn with_swept(options: SupportOptions, radius: f64, dir: &Vec3s, p: Vec3s) -> Vec3s {
+    if options == SupportOptions::WithSweptSphere {
+        p + radius * dir
+    } else {
+        p
+    }
+}
+
+/// Support set of `shape` in the frame of `support_set`, whose normal (its frame's
+/// z-axis, negated if inverted) is the direction, in the shape's local frame.
+///
+/// Points within `tol` metres of the support plane belong to the set. Circular bases of
+/// cones and cylinders are sampled with `num_sampled_supports` points. `hint` and `data`
+/// warm-start convex polytopes. Half-spaces and planes have no support set.
+pub fn get_support_set(
+    shape: Option<ShapeRef<'_>>,
+    support_set: &mut SupportSet,
+    hint: &mut i32,
+    num_sampled_supports: usize,
+    tol: f64,
+    options: SupportOptions,
+) {
+    let mut data = ShapeSupportData::default();
+    if let Some(shape) = shape {
+        get_shape_support_set(
+            shape,
+            support_set,
+            hint,
+            &mut data,
+            num_sampled_supports,
+            tol,
+            options,
+        );
+    }
+}
+
+/// [`get_support_set`] along `dir`, in the local frame of the shape, which sets the
+/// frame's orientation first.
+pub fn get_support_set_along(
+    shape: Option<ShapeRef<'_>>,
+    dir: &Vec3s,
+    support_set: &mut SupportSet,
+    hint: &mut i32,
+    num_sampled_supports: usize,
+    tol: f64,
+    options: SupportOptions,
+) {
+    support_set
+        .tf
+        .set_rotation(construct_orthonormal_basis_from_vector(dir));
+    if let Some(s) = shape {
+        // Only moves the hint.
+        let _ = get_support(s, &support_set.get_normal(), hint, options);
+    }
+    get_support_set(shape, support_set, hint, num_sampled_supports, tol, options);
+}
+
+/// Support set of a shape whose frame is already set; see [`get_support_set`].
+pub fn get_shape_support_set(
+    shape: ShapeRef<'_>,
+    support_set: &mut SupportSet,
+    hint: &mut i32,
+    data: &mut ShapeSupportData,
+    num_sampled_supports: usize,
+    tol: f64,
+    options: SupportOptions,
+) {
+    match shape {
+        ShapeRef::Triangle(s) => triangle_support_set(s, support_set, tol, options),
+        ShapeRef::Box(s) => box_support_set(s, support_set, data, tol, options),
+        ShapeRef::Sphere(s) => {
+            support_set.points_mut().clear();
+            let support = sphere_support(s, &support_set.get_normal(), options);
+            support_set.add_point(&support);
+        }
+        ShapeRef::Ellipsoid(s) => {
+            support_set.points_mut().clear();
+            let support = ellipsoid_support(s, &support_set.get_normal(), options);
+            support_set.add_point(&support);
+        }
+        ShapeRef::Capsule(s) => capsule_support_set(s, support_set, tol, options),
+        ShapeRef::Cone(s) => cone_support_set(s, support_set, num_sampled_supports, tol, options),
+        ShapeRef::Cylinder(s) => {
+            cylinder_support_set(s, support_set, num_sampled_supports, tol, options);
+        }
+        ShapeRef::Convex(s) => {
+            if s.num_points as usize > ConvexBase::NUM_VERTICES_LARGE_CONVEX_THRESHOLD
+                && s.neighbors.is_some()
+            {
+                convex_support_set_log(s, support_set, hint, data, tol, options);
+            } else {
+                convex_support_set_linear(s, support_set, hint, data, tol, options);
+            }
+        }
+    }
+}
+
+/// Vertices of the triangle within `tol` of the support plane.
+fn triangle_support_set(
+    triangle: &TriangleP,
+    support_set: &mut SupportSet,
+    tol: f64,
+    options: SupportOptions,
+) {
+    // Kept for parity: clearing also resets the frame, so the set is taken along the
+    // z-axis of the triangle's frame.
+    support_set.clear();
+    let dir = support_set.get_normal();
+    let support_value = triangle_support(triangle, &dir, SupportOptions::NoSweptSphere).dot(&dir);
+    let radius = triangle.base.swept_sphere_radius();
+    for p in [triangle.a, triangle.b, triangle.c] {
+        if support_value - dir.dot(&p) < tol {
+            support_set.add_point(&with_swept(options, radius, &dir, p));
+        }
+    }
+}
+
+/// Convex hull of the box corners within `tol` of the support plane.
+fn box_support_set(
+    bx: &Box,
+    support_set: &mut SupportSet,
+    data: &mut ShapeSupportData,
+    tol: f64,
+    options: SupportOptions,
+) {
+    let dir = support_set.get_normal();
+    let support_value = box_support(bx, &dir, SupportOptions::NoSweptSphere).dot(&dir);
+    let [x, y, z] = [bx.half_side[0], bx.half_side[1], bx.half_side[2]];
+    let corners = [
+        Vec3s::new(x, y, z),
+        Vec3s::new(-x, y, z),
+        Vec3s::new(-x, -y, z),
+        Vec3s::new(x, -y, z),
+        Vec3s::new(x, y, -z),
+        Vec3s::new(-x, y, -z),
+        Vec3s::new(-x, -y, -z),
+        Vec3s::new(x, -y, -z),
+    ];
+    let radius = bx.base.swept_sphere_radius();
+    data.polygon.clear();
+    for corner in corners {
+        if support_value - corner.dot(&dir) < tol {
+            let p = set_point(support_set, &with_swept(options, radius, &dir, corner));
+            data.polygon.push(p);
+        }
+    }
+    compute_support_set_convex_hull(&mut data.polygon, support_set.points_mut());
+}
+
+/// Both ends of the capsule's side line along the direction if it is perpendicular to the
+/// axis within `tol`, else the support point.
+fn capsule_support_set(
+    capsule: &Capsule,
+    support_set: &mut SupportSet,
+    tol: f64,
+    options: SupportOptions,
+) {
+    support_set.points_mut().clear();
+    let dir = support_set.get_normal();
+    let support = capsule_support(capsule, &dir, SupportOptions::NoSweptSphere);
+    let support_value = dir.dot(&(support + capsule.radius * dir));
+    let (h, r) = (capsule.half_length, capsule.radius);
+    let p1 = Vec3s::new(r * dir[0], r * dir[1], h);
+    let p2 = Vec3s::new(r * dir[0], r * dir[1], -h);
+    let ssr = capsule.base.swept_sphere_radius();
+    if support_value - dir.dot(&p1) <= tol && support_value - dir.dot(&p2) <= tol {
+        support_set.add_point(&with_swept(options, ssr, &dir, p1));
+        support_set.add_point(&with_swept(options, ssr, &dir, p2));
+    } else {
+        support_set.add_point(&with_swept(options, ssr, &dir, support));
+    }
+}
+
+/// `n` points evenly spaced on the circle of radius `r` at height `z`, from angle 0.
+fn sample_circle(support_set: &mut SupportSet, n: usize, r: f64, z: f64, shift: &Vec3s) {
+    #[expect(clippy::cast_precision_loss, reason = "sample counts are small")]
+    let angle_increment = 2.0 * std::f64::consts::PI / (n as f64);
+    for i in 0..n {
+        #[expect(clippy::cast_precision_loss, reason = "sample counts are small")]
+        let theta = (i as f64) * angle_increment;
+        let p = Vec3s::new(r * theta.cos(), r * theta.sin(), z) + shift;
+        support_set.add_point(&p);
+    }
+}
+
+/// The sampled base if the direction is along the cone's axis within `tol`, else the apex
+/// and the base point that lie within `tol` of the support plane.
+fn cone_support_set(
+    cone: &Cone,
+    support_set: &mut SupportSet,
+    num_sampled_supports: usize,
+    tol: f64,
+    options: SupportOptions,
+) {
+    support_set.points_mut().clear();
+    let dir = support_set.get_normal();
+    let support_value = cone_support(cone, &dir, SupportOptions::NoSweptSphere).dot(&dir);
+    // Two opposite points of the base circle both within tol of the support plane put
+    // the whole circle within tol.
+    let r = cone.radius;
+    let z = -cone.half_length;
+    let p1 = Vec3s::new(r * dir[0], r * dir[1], z);
+    let p2 = Vec3s::new(-r * dir[0], -r * dir[1], z);
+    let ssr = cone.base.swept_sphere_radius();
+    if support_value - dir.dot(&p1) <= tol && support_value - dir.dot(&p2) <= tol {
+        let shift = with_swept(options, ssr, &dir, Vec3s::zeros());
+        sample_circle(support_set, num_sampled_supports, r, z, &shift);
+    } else {
+        let cone_tip = Vec3s::new(0.0, 0.0, cone.half_length);
+        if support_value - dir.dot(&cone_tip) <= tol {
+            support_set.add_point(&with_swept(options, ssr, &dir, cone_tip));
+        }
+        let point_on_cone_base = Vec3s::new(cone.radius * dir[0], cone.radius * dir[1], z);
+        if support_value - dir.dot(&point_on_cone_base) <= tol {
+            support_set.add_point(&with_swept(options, ssr, &dir, point_on_cone_base));
+        }
+    }
+}
+
+/// The sampled base facing the direction if it is along the axis within `tol`, else the
+/// points of both bases that lie within `tol` of the support plane.
+fn cylinder_support_set(
+    cylinder: &Cylinder,
+    support_set: &mut SupportSet,
+    num_sampled_supports: usize,
+    tol: f64,
+    options: SupportOptions,
+) {
+    support_set.points_mut().clear();
+    let dir = support_set.get_normal();
+    let support_value = cylinder_support(cylinder, &dir, SupportOptions::NoSweptSphere).dot(&dir);
+    let r = cylinder.radius;
+    let z = if dir[2] <= 0.0 {
+        -cylinder.half_length
+    } else {
+        cylinder.half_length
+    };
+    let p1 = Vec3s::new(r * dir[0], r * dir[1], z);
+    let p2 = Vec3s::new(-r * dir[0], -r * dir[1], z);
+    let ssr = cylinder.base.swept_sphere_radius();
+    if support_value - dir.dot(&p1) <= tol && support_value - dir.dot(&p2) <= tol {
+        let shift = with_swept(options, ssr, &dir, Vec3s::zeros());
+        sample_circle(support_set, num_sampled_supports, r, z, &shift);
+    } else {
+        for z in [-cylinder.half_length, cylinder.half_length] {
+            let p = Vec3s::new(cylinder.radius * dir[0], cylinder.radius * dir[1], z);
+            if support_value - dir.dot(&p) <= tol {
+                support_set.add_point(&with_swept(options, ssr, &dir, p));
+            }
+        }
+    }
+}
+
+/// Convex hull of the vertices within `tol` of the support plane, checking every vertex.
+fn convex_support_set_linear(
+    convex: &ConvexBase,
+    support_set: &mut SupportSet,
+    hint: &mut i32,
+    data: &mut ShapeSupportData,
+    tol: f64,
+    options: SupportOptions,
+) {
+    let dir = support_set.get_normal();
+    let support = get_convex_support(convex, &dir, hint, data, SupportOptions::NoSweptSphere);
+    let support_value = dir.dot(&support);
+    let radius = convex.base.swept_sphere_radius();
+    data.polygon.clear();
+    for point in convex_points(convex) {
+        if support_value - dir.dot(point) <= tol {
+            let p = set_point(support_set, &with_swept(options, radius, &dir, *point));
+            data.polygon.push(p);
+        }
+    }
+    compute_support_set_convex_hull(&mut data.polygon, support_set.points_mut());
+}
+
+/// Convex hull of the vertices within `tol` of the support plane, found depth first over
+/// the neighbours from the support vertex.
+fn convex_support_set_log(
+    convex: &ConvexBase,
+    support_set: &mut SupportSet,
+    hint: &mut i32,
+    data: &mut ShapeSupportData,
+    tol: f64,
+    options: SupportOptions,
+) {
+    let dir = support_set.get_normal();
+    let support = convex_support_log(convex, &dir, hint, data, SupportOptions::NoSweptSphere);
+    let Some(neighbors) = convex.neighbors.as_deref() else {
+        return convex_support_set_linear(convex, support_set, hint, data, tol, options);
+    };
+    let support_value = support.dot(&dir);
+    let points = convex_points(convex);
+    let radius = convex.base.swept_sphere_radius();
+    // The log support search sized `visited` to the vertices.
+    data.visited.fill(false);
+    data.polygon.clear();
+    let enter = |v: usize, data: &mut ShapeSupportData| {
+        if data.visited[v] {
+            return false;
+        }
+        data.visited[v] = true;
+        if support_value - points[v].dot(&dir) > tol {
+            return false;
+        }
+        let p = set_point(support_set, &with_swept(options, radius, &dir, points[v]));
+        data.polygon.push(p);
+        true
+    };
+    // Depth-first recursion as an explicit stack of (vertex, next neighbour).
+    let start = usize::try_from(*hint).unwrap_or(0);
+    let mut stack = Vec::new();
+    if enter(start, data) {
+        stack.push((start, 0));
+    }
+    while let Some((v, k)) = stack.last_mut() {
+        let next = neighbors[*v].get(*k).copied();
+        *k += 1;
+        match next {
+            Some(n) => {
+                let n = n as usize;
+                if enter(n, data) {
+                    stack.push((n, 0));
+                }
+            }
+            None => {
+                stack.pop();
+            }
+        }
+    }
+    compute_support_set_convex_hull(&mut data.polygon, support_set.points_mut());
+}
+
+/// Counter-clockwise convex hull of the 2D points `cloud`, which it reorders, into
+/// `cvx_hull`; colinear and repeated points are dropped.
+pub fn compute_support_set_convex_hull(cloud: &mut [Vec2s], cvx_hull: &mut Vec<Vec2s>) {
+    cvx_hull.clear();
+    if cloud.len() <= 2 {
+        cvx_hull.extend_from_slice(cloud);
+        return;
+    }
+    let det =
+        |a: &Vec2s, b: &Vec2s, c: &Vec2s| (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    if cloud.len() == 3 {
+        // Lowest y first, then counter-clockwise.
+        if cloud[0].y > cloud[1].y {
+            cloud.swap(0, 1);
+        }
+        if cloud[0].y > cloud[2].y {
+            cloud.swap(0, 2);
+        }
+        if det(&cloud[0], &cloud[1], &cloud[2]) < 0.0 {
+            cloud.swap(1, 2);
+        }
+        cvx_hull.extend_from_slice(cloud);
+        return;
+    }
+
+    // Graham scan from the first point of lowest y.
+    let mut support_idx = 0;
+    let mut support_val = cloud[0].y;
+    for (i, p) in cloud.iter().enumerate().skip(1) {
+        if p.y < support_val {
+            support_val = p.y;
+            support_idx = i;
+        }
+    }
+    cloud.swap(0, support_idx);
+    let v = cloud[0];
+    cvx_hull.push(v);
+    // By angle around v; colinear or equal points nearest first.
+    insertion_sort_by(&mut cloud[1..], |p1, p2| {
+        let d = (p1.x - v.x) * (p2.y - v.y) - (p1.y - v.y) * (p2.x - v.x);
+        if d.abs() <= DUMMY_PRECISION {
+            return (p1 - v).norm_squared() <= (p2 - v).norm_squared();
+        }
+        d > 0.0
+    });
+    // A dummy precision keeps colinear and equal points out of the hull.
+    let is_right_sided = |p1: &Vec2s, p2: &Vec2s, p3: &Vec2s| det(p1, p2, p3) > DUMMY_PRECISION;
+    let mut cloud_beginning_idx = 1;
+    while cvx_hull.len() < 3 && cloud_beginning_idx < cloud.len() {
+        let vec = cloud[cloud_beginning_idx];
+        if let Some(last) = cvx_hull.last()
+            && (last - vec).norm_squared() > f64::EPSILON
+        {
+            cvx_hull.push(vec);
+        }
+        cloud_beginning_idx += 1;
+    }
+    for vec in &cloud[cloud_beginning_idx..] {
+        while cvx_hull.len() > 1
+            && !is_right_sided(
+                &cvx_hull[cvx_hull.len() - 2],
+                &cvx_hull[cvx_hull.len() - 1],
+                vec,
+            )
+        {
+            cvx_hull.pop();
+        }
+        cvx_hull.push(*vec);
+    }
+}
+
+/// Stable insertion sort; unlike `sort_by`, it accepts a "less" predicate that is true
+/// both ways for equal points.
+fn insertion_sort_by<T: Copy>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
+    for i in 1..v.len() {
+        let val = v[i];
+        if less(&val, &v[0]) {
+            v.copy_within(0..i, 1);
+            v[0] = val;
+        } else {
+            let mut j = i;
+            while less(&val, &v[j - 1]) {
+                v[j] = v[j - 1];
+                j -= 1;
+            }
+            v[j] = val;
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::sync::Arc;
@@ -585,5 +1023,110 @@ pub(crate) mod tests {
         assert_eq!(normalized(&Vec3s::zeros()), Vec3s::zeros());
         assert!(is_zero(&Vec3s::new(1e-13, 0.0, -1e-12)));
         assert!(!is_zero(&Vec3s::new(2e-12, 0.0, 0.0)));
+    }
+
+    #[test]
+    fn convex_hull_drops_inner_and_repeated_points() {
+        let pt = Vec2s::new;
+        let mut cloud = vec![
+            pt(1.0, 1.0),
+            pt(0.0, 0.0),
+            pt(0.5, 0.5),
+            pt(1.0, 0.0),
+            pt(0.0, 1.0),
+            pt(1.0, 0.0),
+            pt(0.5, 0.0),
+        ];
+        let mut hull = Vec::new();
+        compute_support_set_convex_hull(&mut cloud, &mut hull);
+        assert_eq!(
+            hull,
+            [pt(0.0, 0.0), pt(1.0, 0.0), pt(1.0, 1.0), pt(0.0, 1.0)]
+        );
+        let mut tri = vec![pt(0.0, 1.0), pt(1.0, 0.0), pt(0.0, 0.0)];
+        compute_support_set_convex_hull(&mut tri, &mut hull);
+        assert_eq!(hull, [pt(1.0, 0.0), pt(0.0, 1.0), pt(0.0, 0.0)]);
+    }
+
+    #[test]
+    fn support_sets_of_primitives() {
+        let along = |dir: Vec3s| {
+            let mut set = SupportSet::default();
+            set.tf
+                .set_rotation(construct_orthonormal_basis_from_vector(&dir));
+            set
+        };
+        let mut data = ShapeSupportData::default();
+        let mut hint = 0;
+        let mut set = along(Vec3s::z());
+        let bx = Box::new(1.0, 2.0, 3.0);
+        get_shape_support_set((&bx).into(), &mut set, &mut hint, &mut data, 6, 1e-3, NO);
+        assert_eq!(set.size(), 4);
+        let mut set = along(Vec3s::x());
+        let capsule = Capsule::new(0.5, 2.0);
+        get_shape_support_set(
+            (&capsule).into(),
+            &mut set,
+            &mut hint,
+            &mut data,
+            6,
+            1e-3,
+            NO,
+        );
+        assert_eq!(set.size(), 2);
+        let mut set = along(-Vec3s::z());
+        let cone = Cone::new(0.5, 1.0);
+        get_shape_support_set((&cone).into(), &mut set, &mut hint, &mut data, 7, 1e-3, NO);
+        assert_eq!(set.size(), 7);
+        let mut set = along(Vec3s::z());
+        get_shape_support_set((&cone).into(), &mut set, &mut hint, &mut data, 7, 1e-3, NO);
+        assert_eq!(set.size(), 1);
+        let cylinder = Cylinder::new(0.5, 1.0);
+        let mut set = along(Vec3s::y());
+        get_shape_support_set(
+            (&cylinder).into(),
+            &mut set,
+            &mut hint,
+            &mut data,
+            7,
+            1e-3,
+            WITH,
+        );
+        assert_eq!(set.size(), 2);
+        let sphere = Sphere::new(1.0);
+        get_support_set(Some((&sphere).into()), &mut set, &mut hint, 6, 1e-3, NO);
+        assert_eq!(set.size(), 1);
+        let tri = TriangleP::new(Vec3s::zeros(), Vec3s::x(), Vec3s::y());
+        get_support_set_along(
+            Some((&tri).into()),
+            &Vec3s::z(),
+            &mut set,
+            &mut hint,
+            6,
+            1e-3,
+            NO,
+        );
+        assert_eq!(set.size(), 3);
+        get_support_set(None, &mut set, &mut hint, 6, 1e-3, NO);
+        assert_eq!(set.size(), 3);
+    }
+
+    #[test]
+    fn convex_support_set_log_matches_linear() {
+        let mut convex = bipyramid(40);
+        let sets = [true, false].map(|with_neighbors| {
+            if !with_neighbors {
+                convex.neighbors = None;
+            }
+            let mut set = SupportSet::default();
+            let dir = Vec3s::new(1.0, 0.0, 1.0).normalize();
+            set.tf
+                .set_rotation(construct_orthonormal_basis_from_vector(&dir));
+            let (mut hint, mut data) = (0, ShapeSupportData::default());
+            get_shape_support_set((&convex).into(), &mut set, &mut hint, &mut data, 6, 0.1, NO);
+            set
+        });
+        assert!(sets[0].size() >= 4);
+        assert_eq!(sets[0], sets[1]);
     }
 }

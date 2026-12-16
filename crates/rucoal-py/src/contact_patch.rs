@@ -1,0 +1,342 @@
+//! Bindings of `rucoal::collision::contact_patch`: patches, their request and result, and
+//! the queries.
+
+use pyo3::exceptions::PyTypeError;
+use pyo3::prelude::*;
+use pyo3::types::PyTuple;
+use rucoal::collision::{
+    CollisionGeometryRef, ComputeContactPatch, ContactPatch, ContactPatchRequest,
+    ContactPatchResult, ContactPatchSolver, PatchDirection,
+};
+use rucoal::math::Transform3s;
+
+use crate::collision::{Geometry, PyCollisionRequest, PyCollisionResult};
+use crate::math::{PyTransform3s, list3, vec3};
+use crate::py_error;
+use crate::shape::PyCollisionGeometry;
+
+py_enum!(PyContactPatchDirection = PatchDirection, "ContactPatchDirection" {
+    Default = "DEFAULT",
+    Inverted = "INVERTED",
+});
+
+/// Python `ContactPatch`.
+#[pyclass(name = "ContactPatch", module = "rucoal", eq, from_py_object)]
+#[derive(Clone, PartialEq)]
+pub(crate) struct PyContactPatch(ContactPatch);
+
+#[pymethods]
+impl PyContactPatch {
+    #[new]
+    #[pyo3(signature = (preallocated_size = ContactPatch::DEFAULT_PREALLOCATED_SIZE))]
+    fn new(preallocated_size: usize) -> Self {
+        Self(ContactPatch::new(preallocated_size))
+    }
+
+    /// A copy of the frame.
+    #[getter]
+    const fn tf(&self) -> PyTransform3s {
+        PyTransform3s(self.0.tf)
+    }
+
+    #[setter]
+    fn set_tf(&mut self, tf: &Bound<'_, PyTransform3s>) {
+        self.0.tf = tf.borrow().0;
+    }
+
+    #[getter]
+    fn direction(&self) -> PyContactPatchDirection {
+        self.0.direction.into()
+    }
+
+    #[setter]
+    fn set_direction(&mut self, v: PyContactPatchDirection) {
+        self.0.direction = v.into();
+    }
+
+    #[getter]
+    const fn penetration_depth(&self) -> f64 {
+        self.0.penetration_depth
+    }
+
+    #[setter]
+    const fn set_penetration_depth(&mut self, v: f64) {
+        self.0.penetration_depth = v;
+    }
+
+    const fn size(&self) -> usize {
+        self.0.size()
+    }
+
+    #[pyo3(name = "getNormal")]
+    fn get_normal(&self) -> [f64; 3] {
+        list3(&self.0.get_normal())
+    }
+
+    #[pyo3(name = "addPoint")]
+    fn add_point(&mut self, point_3d: [f64; 3]) {
+        self.0.add_point(&vec3(point_3d));
+    }
+
+    #[pyo3(name = "getPoint")]
+    fn get_point(&self, i: usize) -> PyResult<[f64; 3]> {
+        Ok(list3(&self.0.get_point(i).map_err(py_error)?))
+    }
+
+    #[pyo3(name = "getPointShape1")]
+    fn get_point_shape1(&self, i: usize) -> PyResult<[f64; 3]> {
+        Ok(list3(&self.0.get_point_shape1(i).map_err(py_error)?))
+    }
+
+    #[pyo3(name = "getPointShape2")]
+    fn get_point_shape2(&self, i: usize) -> PyResult<[f64; 3]> {
+        Ok(list3(&self.0.get_point_shape2(i).map_err(py_error)?))
+    }
+
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    #[pyo3(name = "isSame")]
+    fn is_same(&self, other: &Bound<'_, Self>, tol: f64) -> bool {
+        self.0.is_same(&other.borrow().0, tol)
+    }
+}
+
+/// Python `ContactPatchRequest`.
+#[pyclass(name = "ContactPatchRequest", module = "rucoal", eq, from_py_object)]
+#[derive(Clone, PartialEq)]
+pub(crate) struct PyContactPatchRequest(ContactPatchRequest);
+
+#[pymethods]
+impl PyContactPatchRequest {
+    /// The first argument is `max_num_patch` or a `CollisionRequest`, whose
+    /// `num_max_contacts` it takes.
+    #[new]
+    #[pyo3(signature = (
+        max_num_patch = None,
+        num_samples_curved_shapes = ContactPatch::DEFAULT_PREALLOCATED_SIZE,
+        patch_tolerance = 1e-3,
+    ))]
+    fn new(
+        max_num_patch: Option<&Bound<'_, PyAny>>,
+        num_samples_curved_shapes: usize,
+        patch_tolerance: f64,
+    ) -> PyResult<Self> {
+        let max_num_patch = match max_num_patch {
+            None => 1,
+            Some(arg) => match arg.cast::<PyCollisionRequest>() {
+                Ok(request) => request.borrow().0.num_max_contacts,
+                Err(_) => arg.extract()?,
+            },
+        };
+        Ok(Self(ContactPatchRequest::new(
+            max_num_patch,
+            num_samples_curved_shapes,
+            patch_tolerance,
+        )))
+    }
+
+    #[getter]
+    const fn max_num_patch(&self) -> usize {
+        self.0.max_num_patch
+    }
+
+    #[setter]
+    const fn set_max_num_patch(&mut self, v: usize) {
+        self.0.max_num_patch = v;
+    }
+
+    #[pyo3(name = "getNumSamplesCurvedShapes")]
+    const fn get_num_samples_curved_shapes(&self) -> usize {
+        self.0.num_samples_curved_shapes()
+    }
+
+    #[pyo3(name = "setNumSamplesCurvedShapes")]
+    fn set_num_samples_curved_shapes(&mut self, num_samples_curved_shapes: usize) {
+        self.0
+            .set_num_samples_curved_shapes(num_samples_curved_shapes);
+    }
+
+    #[pyo3(name = "getPatchTolerance")]
+    const fn get_patch_tolerance(&self) -> f64 {
+        self.0.patch_tolerance()
+    }
+
+    #[pyo3(name = "setPatchTolerance")]
+    const fn set_patch_tolerance(&mut self, patch_tolerance: f64) {
+        self.0.set_patch_tolerance(patch_tolerance);
+    }
+}
+
+/// Python `ContactPatchResult`.
+#[pyclass(name = "ContactPatchResult", module = "rucoal", eq)]
+#[derive(PartialEq)]
+pub(crate) struct PyContactPatchResult(ContactPatchResult);
+
+#[pymethods]
+impl PyContactPatchResult {
+    #[new]
+    #[pyo3(signature = (request = None))]
+    fn new(request: Option<PyRef<'_, PyContactPatchRequest>>) -> Self {
+        Self(request.map_or_else(ContactPatchResult::default, |r| {
+            ContactPatchResult::new(&r.0)
+        }))
+    }
+
+    #[pyo3(name = "numContactPatches")]
+    const fn num_contact_patches(&self) -> usize {
+        self.0.num_contact_patches()
+    }
+
+    /// Appends a cleared patch and returns a copy of it.
+    #[pyo3(name = "getUnusedContactPatch")]
+    fn get_unused_contact_patch(&mut self) -> PyContactPatch {
+        PyContactPatch(self.0.get_unused_contact_patch().clone())
+    }
+
+    /// A copy of patch `i`.
+    #[pyo3(name = "getContactPatch")]
+    fn get_contact_patch(&self, i: usize) -> PyResult<PyContactPatch> {
+        Ok(PyContactPatch(
+            self.0.get_contact_patch(i).map_err(py_error)?.clone(),
+        ))
+    }
+
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    fn set(&mut self, request: &Bound<'_, PyContactPatchRequest>) {
+        self.0.set(&request.borrow().0);
+    }
+
+    fn check(&self, request: &Bound<'_, PyContactPatchRequest>) -> bool {
+        self.0.check(&request.borrow().0)
+    }
+}
+
+/// `computeContactPatch(o1, o2, collision_result, request, result)` on objects or
+/// `computeContactPatch(o1, tf1, o2, tf2, collision_result, request, result)` on
+/// geometries.
+#[pyfunction]
+#[pyo3(name = "computeContactPatch", signature = (*args))]
+fn compute_contact_patch(args: &Bound<'_, PyTuple>) -> PyResult<()> {
+    let item = |i: usize| args.get_item(i);
+    let tf = |obj: Bound<'_, PyAny>| -> PyResult<Transform3s> {
+        Ok(obj.cast::<PyTransform3s>()?.borrow().0)
+    };
+    let (g1, tf1, g2, tf2) = match args.len() {
+        5 => {
+            let (o1, o2) = (item(0)?, item(1)?);
+            (
+                o1.call_method0("collisionGeometry")?,
+                tf(o1.call_method0("getTransform")?)?,
+                o2.call_method0("collisionGeometry")?,
+                tf(o2.call_method0("getTransform")?)?,
+            )
+        }
+        7 => (item(0)?, tf(item(1)?)?, item(2)?, tf(item(3)?)?),
+        n => {
+            return Err(PyTypeError::new_err(format!(
+                "no computeContactPatch overload takes {n} arguments"
+            )));
+        }
+    };
+    let n = args.len();
+    let collision_result = item(n - 3)?.cast_into::<PyCollisionResult>()?;
+    let request = item(n - 2)?.cast_into::<PyContactPatchRequest>()?;
+    let result = item(n - 1)?.cast_into::<PyContactPatchResult>()?;
+    let (g1, g2) = (Geometry::new(&g1)?, Geometry::new(&g2)?);
+    rucoal::collision::compute_contact_patch(
+        CollisionGeometryRef::from(g1.geometry_ref()),
+        &tf1,
+        CollisionGeometryRef::from(g2.geometry_ref()),
+        &tf2,
+        &collision_result.borrow().0,
+        &request.borrow().0,
+        &mut result.borrow_mut().0,
+    )
+    .map_err(py_error)
+}
+
+/// Python `ComputeContactPatch`.
+#[pyclass(name = "ComputeContactPatch", module = "rucoal")]
+pub(crate) struct PyComputeContactPatch {
+    o1: Py<PyCollisionGeometry>,
+    o2: Py<PyCollisionGeometry>,
+    csolver: ContactPatchSolver,
+}
+
+impl PyComputeContactPatch {
+    /// Runs `f` on the query over the stored geometries, with the persistent solver.
+    fn with_query<T>(
+        &mut self,
+        py: Python<'_>,
+        f: impl FnOnce(&mut ComputeContactPatch<'_>) -> T,
+    ) -> PyResult<T> {
+        let g1 = Geometry::new(self.o1.bind(py).as_any())?;
+        let g2 = Geometry::new(self.o2.bind(py).as_any())?;
+        let mut query = ComputeContactPatch::new(
+            CollisionGeometryRef::from(g1.geometry_ref()),
+            CollisionGeometryRef::from(g2.geometry_ref()),
+        )
+        .map_err(py_error)?;
+        query.csolver = std::mem::take(&mut self.csolver);
+        let ret = f(&mut query);
+        self.csolver = query.csolver;
+        Ok(ret)
+    }
+}
+
+#[pymethods]
+impl PyComputeContactPatch {
+    #[new]
+    fn new(
+        py: Python<'_>,
+        o1: &Bound<'_, PyCollisionGeometry>,
+        o2: &Bound<'_, PyCollisionGeometry>,
+    ) -> PyResult<Self> {
+        let mut query = Self {
+            o1: o1.clone().unbind(),
+            o2: o2.clone().unbind(),
+            csolver: ContactPatchSolver::default(),
+        };
+        query.with_query(py, |_| ())?;
+        Ok(query)
+    }
+
+    fn __call__(
+        &mut self,
+        py: Python<'_>,
+        tf1: &Bound<'_, PyTransform3s>,
+        tf2: &Bound<'_, PyTransform3s>,
+        collision_result: &Bound<'_, PyCollisionResult>,
+        request: &Bound<'_, PyContactPatchRequest>,
+        result: &Bound<'_, PyContactPatchResult>,
+    ) -> PyResult<()> {
+        self.with_query(py, |query| {
+            query.call(
+                &tf1.borrow().0,
+                &tf2.borrow().0,
+                &collision_result.borrow().0,
+                &request.borrow().0,
+                &mut result.borrow_mut().0,
+            );
+        })
+    }
+}
+
+/// Adds the contact patch classes to the module.
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyContactPatchDirection>()?;
+    // The enum values are also module attributes, kept for API compatibility.
+    m.add("DEFAULT", PyContactPatchDirection::Default)?;
+    m.add("INVERTED", PyContactPatchDirection::Inverted)?;
+    m.add_class::<PyContactPatch>()?;
+    m.add_class::<PyContactPatchRequest>()?;
+    m.add_class::<PyContactPatchResult>()?;
+    m.add_class::<PyComputeContactPatch>()?;
+    m.add_function(wrap_pyfunction!(compute_contact_patch, m)?)?;
+    Ok(())
+}

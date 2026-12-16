@@ -46,6 +46,7 @@ mod broadphase;
 mod bv;
 mod bvh;
 mod collision;
+mod contact_patch;
 mod gjk;
 mod hfield;
 mod math;
@@ -132,5 +133,6 @@ fn rucoal_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     mesh_loader::register(m)?;
     broadphase::register(m)?;
     hfield::register(m)?;
+    contact_patch::register(m)?;
     Ok(())
 }
