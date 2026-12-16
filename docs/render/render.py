@@ -1,17 +1,18 @@
-"""Render the documentation animations as GIF and MP4, then check them.
+"""Render the documentation animations as GIFs, then check them.
 
 Usage: python docs/render/render.py OUT_DIR
 
+Each scene is rendered once per page background it is shown on, `<scene>-<page>.gif`,
+so its corners match that page's background exactly.
 Every scene is deterministic: fixed seeds, camera, frame count and frame rate.
 Each GIF is rendered twice and must come out byte for byte the same.
-Without an ffmpeg executable the MP4 files are skipped.
+Every scene loops seamlessly: frame `FRAMES`, one period on, must equal frame 0.
 """
 
 import io
-import shutil
-import subprocess
+import re
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,20 +37,53 @@ GIF_COLORS = 64
 MAX_GIF_BYTES = 5 * 1024 * 1024
 BORDER_PX = 3
 MIN_FRAME_STD = 2.0
-
-BLUE, ORANGE, GREY = "#3b7dd8", "#e8833a", "#9aa4ad"
-RED, GREEN, INK = "#d43f3a", "#2a9d5b", "#1f2328"
 LIGHT = np.array([0.4, -0.5, 0.75]) / np.linalg.norm([0.4, -0.5, 0.75])
+ROOT = Path(__file__).resolve().parents[2]
+RELEASE_MEDIA = "https://github.com/hubernikus/rucoal/releases/latest/download/"
 
 type Mesh = tuple[np.ndarray, np.ndarray]
 
 
 @dataclass(frozen=True)
+class Theme:
+    """Page background and the drawing colours that keep their contrast on it."""
+
+    bg: str
+    ink: str = "#1f2328"
+    blue: str = "#3b7dd8"
+    orange: str = "#e8833a"
+    grey: str = "#9aa4ad"
+    red: str = "#d43f3a"
+    green: str = "#2a9d5b"
+
+
+def dark(bg: str) -> Theme:
+    """Theme for a dark page background: light ink, brighter marks."""
+    return Theme(bg, "#e6edf3", "#5a9cf0", "#f0954e", "#a3adb7", "#f2665f", "#3fbf72")
+
+
+# Background of the area each page shows the animations on; pages with the same colour share
+# `light`. Sources: GitHub Primer --bgColor-default; crates.io --surface of the readme card;
+# PyPI body background (no dark mode, and its sanitizer drops <source>); MkDocs Material
+# --md-default-bg-color of the slate scheme, hsl(225deg 15% 14%).
+PAGES = {
+    "light": Theme("#ffffff"),
+    "github-dark": dark("#0d1117"),
+    "crates-dark": dark("#141413"),
+    "pypi": Theme("#fdfdfd"),
+    "docs-dark": dark("#1e2129"),
+}
+README_PAGES = tuple(PAGES)
+DOCS_PAGES = ("light", "docs-dark")
+
+
+@dataclass(frozen=True)
 class Scene:
-    """Animation: a name and a function drawing frame `i` of `FRAMES` onto a figure."""
+    """Animation: a name, a function drawing frame `i` onto a figure, and its pages."""
 
     name: str
-    draw: Callable[[Figure, int], None]
+    draw: Callable[[Figure, int, Theme], None]
+    pages: tuple[str, ...]
 
 
 # ---------------------------------------------------------------- geometry for drawing
@@ -111,7 +145,12 @@ def rotation(rx: float, ry: float, rz: float) -> np.ndarray:
     rot_x = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
     rot_y = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
     rot_z = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
-    return rot_z @ rot_y @ rot_x
+    return snap(rot_z @ rot_y @ rot_x)
+
+
+def snap(x: np.ndarray) -> np.ndarray:
+    """`x` rounded so float noise in the motion vanishes and frame `FRAMES` equals frame 0."""
+    return np.round(x, 9)
 
 
 def bvh(mesh: Mesh) -> rucoal.BVHModelOBBRSS:
@@ -133,11 +172,13 @@ def axes3d(
     ax = fig.add_axes((0, 0, 1, 1), projection="3d")
     assert isinstance(ax, Axes3D)  # noqa: S101 -- narrows the type for the checker
     ax.set_axis_off()
+    # 3D axes still paint their background square with axes hidden.
+    ax.set_facecolor(fig.get_facecolor())
     ax.computed_zorder = False
     for set_lim, c in zip((ax.set_xlim, ax.set_ylim, ax.set_zlim), center, strict=True):
         set_lim(c - half_extent, c + half_extent)
     ax.set_box_aspect((1, 1, 1), zoom=1.25)
-    ax.view_init(elev=24, azim=azim)
+    ax.view_init(elev=24, azim=float(snap(np.array(azim))))
     return ax
 
 
@@ -158,10 +199,10 @@ def shaded(meshes: list[tuple[Mesh, np.ndarray, np.ndarray, str, float]]) -> Pol
     return Poly3DCollection(polys, facecolors=colors, edgecolors=colors, linewidths=0.3, zorder=1)
 
 
-def label(fig: Figure, title: str, line: str, color: str = INK) -> None:
+def label(fig: Figure, theme: Theme, title: str, line: str, color: str | None = None) -> None:
     """Title and one status line in the top left corner."""
-    fig.text(0.03, 0.93, title, fontsize=13, weight="bold", color=INK)
-    fig.text(0.03, 0.86, line, fontsize=11, family="monospace", color=color)
+    fig.text(0.03, 0.93, title, fontsize=13, weight="bold", color=theme.ink)
+    fig.text(0.03, 0.86, line, fontsize=11, family="monospace", color=color or theme.ink)
 
 
 def phase(i: int) -> float:
@@ -177,12 +218,12 @@ BOX = rucoal.Box(*BOX_SIDES)
 CAPSULE_SHAPE = rucoal.Capsule(*CAPSULE)
 
 
-def draw_distance(fig: Figure, i: int) -> None:
+def draw_distance(fig: Figure, i: int, theme: Theme) -> None:
     """Swing a capsule through a turning box: nearest points, or penetration when they overlap."""
     t = phase(i)
-    box_rot = rotation(0.3, 0.2, t / 2)
+    box_rot = rotation(0.3, 0.2, t)
     cap_rot = rotation(np.pi / 2 + 0.4 * np.sin(t), 0.3, 0.8)
-    cap_pos = np.array([1.05 * np.cos(t), 0.0, 0.25 * np.sin(2 * t)])
+    cap_pos = snap(np.array([1.05 * np.cos(t), 0.0, 0.25 * np.sin(2 * t)]))
     request = rucoal.DistanceRequest()
     request.enable_signed_distance = True
     result = rucoal.DistanceResult()
@@ -198,17 +239,17 @@ def draw_distance(fig: Figure, i: int) -> None:
     ax.add_collection3d(
         shaded(
             [
-                (box_mesh(BOX_SIDES), box_rot, np.zeros(3), BLUE, 0.55),
-                (capsule_mesh(*CAPSULE), cap_rot, cap_pos, ORANGE, 0.9),
+                (box_mesh(BOX_SIDES), box_rot, np.zeros(3), theme.blue, 0.55),
+                (capsule_mesh(*CAPSULE), cap_rot, cap_pos, theme.orange, 0.9),
             ]
         )
     )
     p1, p2 = np.array(result.getNearestPoint1()), np.array(result.getNearestPoint2())
-    color = GREEN if d > 0 else RED
+    color = theme.green if d > 0 else theme.red
     ax.plot(*np.column_stack([p1, p2]), color=color, lw=2.5, zorder=3)
     ax.scatter(*np.column_stack([p1, p2]), color=color, s=28, depthshade=False, zorder=4)
     status = f"distance    {d:6.3f} m" if d > 0 else f"penetration {-d:6.3f} m"
-    label(fig, "GJK / EPA distance", status, color)
+    label(fig, theme, "GJK / EPA distance", status, color)
 
 
 TERRAIN_N = 24
@@ -233,11 +274,11 @@ TORUS_BVH = bvh(TORUS)
 MAX_CONTACTS = 200
 
 
-def draw_mesh_contacts(fig: Figure, i: int) -> None:
+def draw_mesh_contacts(fig: Figure, i: int, theme: Theme) -> None:
     """Glide a torus mesh over a terrain mesh: every triangle pair contact as a point."""
     t = phase(i)
     rot = rotation(0.5 * np.sin(t), 0.35 * np.cos(t), t)
-    pos = np.array([0.8 * np.cos(t), 0.6 * np.sin(t), 0.2 + 0.1 * np.sin(3 * t)])
+    pos = snap(np.array([0.8 * np.cos(t), 0.6 * np.sin(t), 0.2 + 0.1 * np.sin(3 * t)]))
     request = rucoal.CollisionRequest(rucoal.CONTACT, MAX_CONTACTS)
     result = rucoal.CollisionResult()
     n = rucoal.collide(
@@ -245,16 +286,22 @@ def draw_mesh_contacts(fig: Figure, i: int) -> None:
     )
     ax = axes3d(fig, 1.05, (0, 0, 0.1), azim=-50 + 20 * np.sin(t))
     ax.add_collection3d(
-        shaded([(TERRAIN, np.eye(3), np.zeros(3), GREY, 1.0), (TORUS, rot, pos, BLUE, 0.6)])
+        shaded(
+            [
+                (TERRAIN, np.eye(3), np.zeros(3), theme.grey, 1.0),
+                (TORUS, rot, pos, theme.blue, 0.6),
+            ]
+        )
     )
     if n:
         pts = np.array([c.pos for c in result.getContacts()])
-        ax.scatter(*pts.T, color=RED, s=14, depthshade=False, zorder=4)
+        ax.scatter(*pts.T, color=theme.red, s=14, depthshade=False, zorder=4)
     label(
         fig,
+        theme,
         "BVH mesh collision",
         f"{n:3d} contacts  ({len(TERRAIN[1])} x {len(TORUS[1])} triangles)",
-        RED if n else INK,
+        theme.red if n else None,
     )
 
 
@@ -263,27 +310,18 @@ ARENA = (4.0, 2.6)
 RADIUS_RANGE = (0.05, 0.14)
 
 
-def broadphase_states() -> Iterator[tuple[np.ndarray, np.ndarray]]:
-    """Positions and radii of bouncing spheres, one state per frame, from a fixed seed."""
-    rng = np.random.default_rng(7)
-    radii = rng.uniform(*RADIUS_RANGE, BODIES)
-    pos = rng.uniform([0.3, 0.3], [ARENA[0] - 0.3, ARENA[1] - 0.3], (BODIES, 2))
-    vel = rng.normal(0.0, 0.035, (BODIES, 2))
-    for _ in range(FRAMES):
-        yield pos.copy(), radii
-        pos += vel
-        for k in range(2):
-            low, high = pos[:, k] < radii, pos[:, k] > ARENA[k] - radii
-            vel[low | high, k] *= -1
-            pos[:, k] = np.clip(pos[:, k], radii, ARENA[k] - radii)
+_rng = np.random.default_rng(7)
+RADII = _rng.uniform(*RADIUS_RANGE, BODIES)
+# Each sphere swings about its centre, one or two full swings per axis and loop.
+SWING = _rng.uniform(0.15, 0.5, (BODIES, 2))
+SWINGS = _rng.integers(1, 3, (BODIES, 2))
+SWING_PHASE = _rng.uniform(0, 2 * np.pi, (BODIES, 2))
+CENTERS = _rng.uniform(RADII[:, None] + SWING, np.array(ARENA) - RADII[:, None] - SWING)
 
 
-BROADPHASE_STATES = list(broadphase_states())
-
-
-def draw_broadphase(fig: Figure, i: int) -> None:
+def draw_broadphase(fig: Figure, i: int, theme: Theme) -> None:
     """Spheres move in a plane; the dynamic AABB tree reports overlapping boxes, GJK confirms."""
-    pos, radii = BROADPHASE_STATES[i]
+    pos, radii = snap(CENTERS + SWING * np.sin(SWINGS * phase(i) + SWING_PHASE)), RADII
     objects = [
         rucoal.CollisionObject(rucoal.Sphere(r), rucoal.Transform3s([x, y, 0.0]))
         for (x, y), r in zip(pos, radii, strict=True)
@@ -306,23 +344,24 @@ def draw_broadphase(fig: Figure, i: int) -> None:
     ax.set_ylim(-0.05, ARENA[1] + 0.05)
     ax.set_aspect("equal")
     ax.set_axis_off()
-    ax.add_patch(Rectangle((0, 0), *ARENA, fill=False, ec=GREY, lw=1))
+    ax.add_patch(Rectangle((0, 0), *ARENA, fill=False, ec=theme.grey, lw=1))
     rects = [Rectangle((x - r, y - r), 2 * r, 2 * r) for (x, y), r in zip(pos, radii, strict=True)]
-    rect_colors = [ORANGE if k in boxed else GREY for k in range(BODIES)]
+    rect_colors = [theme.orange if k in boxed else theme.grey for k in range(BODIES)]
     ax.add_collection(
         PatchCollection(rects, facecolor="none", edgecolor=rect_colors, lw=1, ls="--")
     )
     circles = [Circle((x, y), r) for (x, y), r in zip(pos, radii, strict=True)]
-    circle_colors = [RED if k in hit else BLUE for k in range(BODIES)]
+    circle_colors = [theme.red if k in hit else theme.blue for k in range(BODIES)]
     ax.add_collection(
         PatchCollection(circles, facecolor=circle_colors, edgecolor="none", alpha=0.85)
     )
     label(
         fig,
+        theme,
         "Dynamic AABB tree broad phase",
         f"{candidates.numCollisionPairs():2d} box pairs of {BODIES * (BODIES - 1) // 2}, "
         f"{pairs_hit:2d} colliding",
-        ORANGE,
+        theme.orange,
     )
 
 
@@ -342,11 +381,11 @@ ELLIPSOID = (0.28, 0.2, 0.16)
 ELLIPSOID_SHAPE = rucoal.Ellipsoid(*ELLIPSOID)
 
 
-def draw_heightfield(fig: Figure, i: int) -> None:
+def draw_heightfield(fig: Figure, i: int, theme: Theme) -> None:
     """Skim an ellipsoid over a height field: contact points and depth where it dips in."""
     t = phase(i)
     rot = rotation(0.0, 0.3 * np.sin(t), t + np.pi / 2)
-    pos = np.array([0.85 * np.cos(t), 0.85 * np.sin(t), 0.45 + 0.15 * np.sin(2 * t)])
+    pos = snap(np.array([0.85 * np.cos(t), 0.85 * np.sin(t), 0.45 + 0.15 * np.sin(2 * t)]))
     request = rucoal.CollisionRequest(rucoal.CONTACT, MAX_CONTACTS)
     result = rucoal.CollisionResult()
     n = rucoal.collide(
@@ -361,53 +400,65 @@ def draw_heightfield(fig: Figure, i: int) -> None:
     ax.add_collection3d(
         shaded(
             [
-                (HF_MESH, np.eye(3), np.zeros(3), GREY, 1.0),
-                (ellipsoid_mesh(ELLIPSOID), rot, pos, ORANGE, 0.75),
+                (HF_MESH, np.eye(3), np.zeros(3), theme.grey, 1.0),
+                (ellipsoid_mesh(ELLIPSOID), rot, pos, theme.orange, 0.75),
             ]
         )
     )
     if n:
         contacts = result.getContacts()
         pts = np.array([c.pos for c in contacts])
-        ax.scatter(*pts.T, color=RED, s=14, depthshade=False, zorder=4)
+        ax.scatter(*pts.T, color=theme.red, s=14, depthshade=False, zorder=4)
         depth = max(-c.penetration_depth for c in contacts)
         status = f"{n:2d} contacts, depth {depth:5.3f} m"
     else:
         status = "no contact"
-    label(fig, "Height field collision", status, RED if n else INK)
+    label(fig, theme, "Height field collision", status, theme.red if n else None)
 
 
 SCENES = [
-    Scene("distance", draw_distance),
-    Scene("mesh_contacts", draw_mesh_contacts),
-    Scene("broadphase", draw_broadphase),
-    Scene("heightfield", draw_heightfield),
+    Scene("distance", draw_distance, README_PAGES),
+    Scene("mesh_contacts", draw_mesh_contacts, README_PAGES),
+    Scene("broadphase", draw_broadphase, DOCS_PAGES),
+    Scene("heightfield", draw_heightfield, DOCS_PAGES),
 ]
 
 
 # ---------------------------------------------------------------- output and checks
 
 
-def frames(scene: Scene) -> list[np.ndarray]:
-    """RGB frames of `scene`."""
+def frames(scene: Scene, theme: Theme) -> list[np.ndarray]:
+    """RGB frames 0 to `FRAMES` of `scene`: one period and the frame that closes the loop."""
     out = []
-    for i in range(FRAMES):
-        fig = plt.figure(figsize=(WIDTH_PX / DPI, HEIGHT_PX / DPI), dpi=DPI, facecolor="white")
-        scene.draw(fig, i)
+    for i in range(FRAMES + 1):
+        fig = plt.figure(figsize=(WIDTH_PX / DPI, HEIGHT_PX / DPI), dpi=DPI, facecolor=theme.bg)
+        scene.draw(fig, i, theme)
         fig.canvas.draw()
         out.append(np.asarray(fig.canvas.buffer_rgba())[..., :3].copy())  # ty: ignore[unresolved-attribute] -- Agg canvas
         plt.close(fig)
     return out
 
 
-def gif_bytes(rgb: list[np.ndarray]) -> bytes:
-    """Looping GIF of `rgb` with one adaptive palette per frame."""
-    images = [
-        Image.fromarray(f).quantize(
+def rgb8(color: str) -> tuple[int, int, int]:
+    """8-bit RGB of a hex colour."""
+    r, g, b = (round(255 * c) for c in mpl.colors.to_rgb(color))
+    return r, g, b
+
+
+def gif_bytes(rgb: list[np.ndarray], bg: str) -> bytes:
+    """Looping GIF of `rgb` with one adaptive palette per frame and `bg` kept exact."""
+    images = []
+    for f in rgb:
+        im = Image.fromarray(f).quantize(
             GIF_COLORS, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE
         )
-        for f in rgb
-    ]
+        # The quantizer averages the background with nearby shades; pin it to the page colour.
+        palette = im.getpalette() or []
+        corner = im.getpixel((0, 0))
+        assert isinstance(corner, int)  # noqa: S101 -- palette image pixels are indices
+        palette[3 * corner : 3 * corner + 3] = rgb8(bg)
+        im.putpalette(palette)
+        images.append(im)
     buf = io.BytesIO()
     images[0].save(
         buf,
@@ -421,27 +472,8 @@ def gif_bytes(rgb: list[np.ndarray]) -> bytes:
     return buf.getvalue()
 
 
-def ffmpeg() -> str | None:
-    """Path of an ffmpeg executable, or None."""
-    try:
-        import imageio_ffmpeg  # noqa: PLC0415 -- optional
-
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except (ImportError, RuntimeError):
-        return shutil.which("ffmpeg")
-
-
-def write_mp4(exe: str, rgb: list[np.ndarray], path: Path) -> None:
-    """H.264 MP4 of `rgb`, playable in browsers."""
-    h, w, _ = rgb[0].shape
-    cmd = [exe, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}"]
-    cmd += ["-r", str(FPS), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23"]
-    cmd += ["-threads", "1", "-movflags", "+faststart", "-fflags", "+bitexact", str(path)]
-    subprocess.run(cmd, input=b"".join(f.tobytes() for f in rgb), check=True)  # noqa: S603 -- fixed arguments
-
-
-def check_gif(path: Path) -> list[str]:
-    """Problems of the GIF at `path`: size, frame count and size, blank frames, clipped drawing."""
+def check_gif(path: Path, bg: str) -> list[str]:
+    """Problems of the GIF at `path`: size, frames, loop, blank frames, border off `bg`."""
     problems = []
     if path.stat().st_size > MAX_GIF_BYTES:
         problems.append(f"{path.name}: {path.stat().st_size} bytes > {MAX_GIF_BYTES}")
@@ -451,6 +483,8 @@ def check_gif(path: Path) -> list[str]:
                 f"{path.name}: {im.n_frames} frames of {im.size}, "
                 f"want {FRAMES} of {(WIDTH_PX, HEIGHT_PX)}"
             )
+        if im.info.get("loop") != 0:
+            problems.append(f"{path.name}: loop count {im.info.get('loop')}, want 0 (forever)")
         for k in range(im.n_frames):
             im.seek(k)
             f = np.asarray(im.convert("RGB"), float)
@@ -464,31 +498,41 @@ def check_gif(path: Path) -> list[str]:
                     f[:, -BORDER_PX:].reshape(-1, 3),
                 ]
             )
-            if np.ptp(border, axis=0).max() > 0:
-                problems.append(f"{path.name}: frame {k} draws on the border")
+            if (border != rgb8(bg)).any():
+                problems.append(f"{path.name}: frame {k} draws on the border or misses {bg}")
     return problems
 
 
+def referenced_media() -> set[str]:
+    """GIF names the READMEs and docs pages show, from the release or from docs/media."""
+    pages = [ROOT / "README.md", *(ROOT / "docs").rglob("*.md")]
+    pattern = re.compile(rf"(?:{re.escape(RELEASE_MEDIA)}|media/)([\w-]+\.gif)")
+    return {m for p in pages for m in pattern.findall(p.read_text(encoding="utf-8"))}
+
+
 def main(out: Path) -> int:
-    """Render every scene into `out`; return 1 if a check fails."""
+    """Render every scene on each of its pages into `out`; return 1 if a check fails."""
     out.mkdir(parents=True, exist_ok=True)
-    exe = ffmpeg()
-    if exe is None:
-        print("ffmpeg not found: skipping MP4")
     problems = []
+    rendered = set()
     for scene in SCENES:
-        rgb = frames(scene)
-        gif = gif_bytes(rgb)
-        if gif_bytes(frames(scene)) != gif:
-            problems.append(f"{scene.name}.gif: two renders differ")
-        path = out / f"{scene.name}.gif"
-        path.write_bytes(gif)
-        problems += check_gif(path)
-        if exe is not None:
-            write_mp4(exe, rgb, out / f"{scene.name}.mp4")
-            if (out / f"{scene.name}.mp4").stat().st_size == 0:
-                problems.append(f"{scene.name}.mp4 is empty")
-        print(f"{path}: {len(gif) / 1e6:.2f} MB")
+        for page in scene.pages:
+            theme = PAGES[page]
+            name = f"{scene.name}-{page}.gif"
+            rgb = frames(scene, theme)
+            if not np.array_equal(rgb[FRAMES], rgb[0]):
+                problems.append(f"{name}: frame {FRAMES} differs from frame 0, the loop jumps")
+            gif = gif_bytes(rgb[:FRAMES], theme.bg)
+            if gif_bytes(frames(scene, theme)[:FRAMES], theme.bg) != gif:
+                problems.append(f"{name}: two renders differ")
+            path = out / name
+            path.write_bytes(gif)
+            rendered.add(name)
+            problems += check_gif(path, theme.bg)
+            print(f"{path}: {len(gif) / 1e6:.2f} MB")
+    referenced = referenced_media()
+    problems += [f"{n}: shown on a page but not rendered" for n in sorted(referenced - rendered)]
+    problems += [f"{n}: rendered but shown on no page" for n in sorted(rendered - referenced)]
     for p in problems:
         print(f"error: {p}", file=sys.stderr)
     return 1 if problems else 0

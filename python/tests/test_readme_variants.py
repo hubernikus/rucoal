@@ -76,3 +76,38 @@ def test_keeps_markers_and_blank_lines_in_code_fences() -> None:
         code + "<!-- python-only -->\npip\n<!-- /python-only -->\n", {"python-only"}
     )
     assert out == readme_variants.HEADER + code
+
+
+HIDDEN = """a
+<!-- rust-only
+cargo page
+/rust-only -->
+<!-- python-only
+pip page
+/python-only -->
+"""
+
+
+@pytest.mark.parametrize(
+    ("drop", "kept"), [({"python-only"}, "cargo page"), ({"rust-only"}, "pip page")]
+)
+def test_hidden_blocks_reach_their_page(drop: set[str], kept: str) -> None:
+    """A block hidden on GitHub as a comment reaches its own variant without the comment."""
+    assert readme_variants.variant(HIDDEN, drop) == readme_variants.HEADER + f"a\n{kept}\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<!-- rust-only\na\n<!-- /rust-only -->\n",
+        "<!-- rust-only -->\na\n/rust-only -->\n",
+        "<!-- /rust-only\n",
+        "rust-only -->\n",
+        "<!-- repo-only\na\n/repo-only -->\n",
+        "<!-- rust-only\na --> b\n/rust-only -->\n",
+    ],
+)
+def test_rejects_broken_hidden_blocks(text: str) -> None:
+    """Mixed, reversed, everywhere-hidden or prematurely closed hidden blocks fail."""
+    with pytest.raises(ValueError, match=r"marker|-->"):
+        readme_variants.variant(text, set())

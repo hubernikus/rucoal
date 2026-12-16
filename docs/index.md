@@ -3,7 +3,8 @@
 RUst COllision Avoidance Library (RUCOAL):
 collision detection and distance computation for Rust and Python.
 
-![Mesh contacts](media/mesh_contacts.gif)
+![Mesh contacts](media/mesh_contacts-light.gif#only-light)
+![Mesh contacts](media/mesh_contacts-docs-dark.gif#only-dark)
 
 --8<-- "README.md:overview"
 

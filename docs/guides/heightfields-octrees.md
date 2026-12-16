@@ -1,6 +1,7 @@
 # Height fields and octrees
 
-![An ellipsoid colliding with a height field](../media/heightfield.gif)
+![An ellipsoid colliding with a height field](../media/heightfield-light.gif#only-light)
+![An ellipsoid colliding with a height field](../media/heightfield-docs-dark.gif#only-dark)
 
 A height field is a regular grid of elevations over a rectangle,
 with a BVH (AABB or OBBRSS) over its cells.

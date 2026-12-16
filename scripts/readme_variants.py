@@ -2,6 +2,8 @@
 
 Each variant drops the blocks between `<!-- <tag> -->` and `<!-- /<tag> -->` marker lines
 of the tags it excludes and keeps the content of the other blocks.
+A block between `<!-- <tag>` and `/<tag> -->` is the same, but GitHub hides it as a comment,
+so it can hold what only the crates.io or PyPI page shows; it must not contain `-->`.
 Markers inside code fences are content.
 It also drops the docs snippet markers, which only the docs site needs.
 `--check` fails instead of writing when a committed variant is stale.
@@ -20,7 +22,9 @@ VARIANTS = {
 }
 TAGS = {"rust-only", "python-only", "repo-only"}
 # Loose on purpose: a misspelled marker must fail, not leak its block as a plain comment.
-MARKER = re.compile(r"<!--\s*(/?)\s*([\w -]*[-_ ]only)\s*-->", re.IGNORECASE)
+MARKER = re.compile(r"<!--\s*/?\s*[\w -]*[-_ ]only\b|[\w -]*[-_ ]only\s*-->", re.IGNORECASE)
+# Groups: comment start, closing slash, tag, comment end.
+MARKER_LINE = re.compile(r"(<!--)?\s*(/?)\s*([\w -]*?)\s*(-->)?")
 FENCE = re.compile(r"(`{3,}|~{3,})")
 SNIPPET = re.compile(r"<!-- --8<-- \[(start|end):[\w-]+\] -->")
 
@@ -34,17 +38,21 @@ def _fence(stripped: str, fence: str) -> str:
 
 
 def _open_tag(
-    marker: re.Match[str], stripped: str, number: int, open_tag: str | None
-) -> str | None:
-    """Return the tag open after the marker line `stripped`; raise on a broken marker."""
-    closing, tag = marker[1] == "/", marker[2]
-    if tag not in TAGS or marker[0] != stripped:
+    stripped: str, number: int, open_tag: tuple[str, bool] | None
+) -> tuple[str, bool] | None:
+    """Return the (tag, hidden) block open after the marker line `stripped`; raise if broken."""
+    line = MARKER_LINE.fullmatch(stripped)
+    start, slash, tag, end = line.groups(default="") if line else ("", "", "", "")
+    closing, hidden = slash == "/", bool(start) != bool(end)
+    # A hidden marker opens with `<!--` or closes with `/<tag> -->`; hidden everywhere is useless.
+    broken = hidden and (bool(start) == closing or tag == "repo-only")
+    if tag not in TAGS or not (start or end) or broken:
         msg = f"README.md:{number}: unknown or inline marker {stripped}"
         raise ValueError(msg)
-    if closing != (open_tag == tag) or (not closing and open_tag):
+    if closing != (open_tag == (tag, hidden)) or (not closing and open_tag):
         msg = f"README.md:{number}: unbalanced or nested marker {stripped}"
         raise ValueError(msg)
-    return None if closing else tag
+    return None if closing else (tag, hidden)
 
 
 def variant(text: str, drop: set[str]) -> str:
@@ -58,17 +66,20 @@ def variant(text: str, drop: set[str]) -> str:
         in_code = bool(fence)
         fence = _fence(stripped, fence)
         prose = not in_code and not fence
-        if prose and (marker := MARKER.search(line)):
-            open_tag = _open_tag(marker, stripped, number, open_tag)
+        if prose and MARKER.search(line):
+            open_tag = _open_tag(stripped, number, open_tag)
             removed = True
-        elif open_tag in drop or (prose and SNIPPET.fullmatch(stripped)):
+        elif open_tag and open_tag[1] and "-->" in line:
+            msg = f"README.md:{number}: `-->` inside a block hidden on GitHub"
+            raise ValueError(msg)
+        elif (open_tag and open_tag[0] in drop) or (prose and SNIPPET.fullmatch(stripped)):
             removed = True
         # Only blank lines next to a removed block collapse; code keeps its own.
         elif stripped or not removed or (out and out[-1].strip()):
             out.append(line)
             removed = removed and not stripped
     if open_tag:
-        msg = f"README.md: unclosed marker <!-- {open_tag} -->"
+        msg = f"README.md: unclosed marker <!-- {open_tag[0]} -->"
         raise ValueError(msg)
     if fence:
         msg = f"README.md: unclosed code fence {fence}"

@@ -1,6 +1,7 @@
 # Meshes and BVHs
 
-![Contacts between a torus mesh and a terrain mesh](../media/mesh_contacts.gif)
+![Contacts between a torus mesh and a terrain mesh](../media/mesh_contacts-light.gif#only-light)
+![Contacts between a torus mesh and a terrain mesh](../media/mesh_contacts-docs-dark.gif#only-dark)
 
 Triangle meshes and point clouds are bounding volume hierarchies (BVH).
 Build one from vertices and triangles,

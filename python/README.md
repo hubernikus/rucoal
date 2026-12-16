@@ -10,8 +10,10 @@ The API may still change between minor versions.
 
 Documentation: <https://hubernikus.github.io/rucoal/>
 
-![Distance and penetration between a box and a capsule](https://github.com/hubernikus/rucoal/releases/latest/download/distance.gif)
-![Contacts between a torus mesh and a terrain mesh](https://github.com/hubernikus/rucoal/releases/latest/download/mesh_contacts.gif)
+Source code, building from source and issue tracker: <https://github.com/hubernikus/rucoal>
+
+![Distance and penetration between a box and a capsule](https://github.com/hubernikus/rucoal/releases/latest/download/distance-pypi.gif)
+![Contacts between a torus mesh and a terrain mesh](https://github.com/hubernikus/rucoal/releases/latest/download/mesh_contacts-pypi.gif)
 
 ## Overview
 

@@ -1,6 +1,7 @@
 # Broad phase
 
-![Broad phase over moving spheres](../media/broadphase.gif)
+![Broad phase over moving spheres](../media/broadphase-light.gif#only-light)
+![Broad phase over moving spheres](../media/broadphase-docs-dark.gif#only-dark)
 
 With many objects, testing every pair is quadratic.
 `DynamicAABBTreeCollisionManager` keeps the objects' world boxes in a dynamic tree
