@@ -710,8 +710,10 @@ impl<'a> ComputeContactPatch<'a> {
         })
     }
 
-    /// Patches of the geometries at `tf1` and `tf2`, as [`compute_contact_patch`]; a pair
-    /// with an octree gets none, see [`Self::try_call`].
+    /// Patches of the geometries at `tf1` and `tf2`, as [`compute_contact_patch`].
+    ///
+    /// A colliding pair with an octree has no contact patch query and gets no patches
+    /// without an error; use [`Self::try_call`] to get that error.
     pub fn call(
         &mut self,
         tf1: &Transform3s,
