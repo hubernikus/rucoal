@@ -1,4 +1,4 @@
-"""Octrees match coal against shapes, meshes, octrees and height fields, and in .bt files."""
+"""Octrees match the reference against shapes, meshes, octrees, height fields and .bt files."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -56,7 +56,7 @@ def run(m: ModuleType, query: Callable[[ModuleType], list[Obj]]) -> list[Obj]:
         return [str(error).strip().rsplit("message: ", 1)[-1]]
 
 
-def collide_row(  # noqa: PLR0913, PLR0917 -- mirrors coal.collide arguments
+def collide_row(  # noqa: PLR0913, PLR0917 -- mirrors the collide arguments
     m: ModuleType, g1: Obj, tf1: Obj, g2: Obj, tf2: Obj, req: Obj
 ) -> list[Obj]:
     """Contact count, contact depths, and mesh and height field cells in contact."""
