@@ -1,12 +1,12 @@
-//! Data of the default callbacks and a callback collecting candidate pairs.
-//!
-//! The default collision and distance callbacks run the narrow phase on each pair; they
-//! come with the object-level `collide` and `distance` queries.
+//! Default callbacks running the narrow phase on each pair, their data, and a callback
+//! collecting candidate pairs.
 
 use super::broadphase_callbacks::CollisionCallBackBase;
+use crate::Error;
 use crate::collision::collision_data::{
     CollisionRequest, CollisionResult, DistanceRequest, DistanceResult,
 };
+use crate::collision::{CollisionObject, collide_objects, distance_objects};
 
 /// Request and accumulated result of a broad phase collision query.
 #[derive(Clone, Debug, Default)]
@@ -49,6 +49,51 @@ impl DistanceData {
         self.result.clear();
         self.done = false;
     }
+}
+
+/// Collision query of the default collision callback on one pair: adds the pair's
+/// contacts to `data.result` and sets `data.done` once the result holds
+/// `num_max_contacts` contacts. Returns `data.done`, which stops the manager's query.
+///
+/// # Errors
+/// The errors of [`collide_objects`].
+pub fn default_collision_function(
+    o1: &CollisionObject<'_>,
+    o2: &CollisionObject<'_>,
+    data: &mut CollisionData,
+) -> Result<bool, Error> {
+    if data.done {
+        return Ok(true);
+    }
+    collide_objects(o1, o2, &mut data.request, &mut data.result)?;
+    if data.result.is_collision() && data.result.num_contacts() >= data.request.num_max_contacts {
+        data.done = true;
+    }
+    Ok(data.done)
+}
+
+/// Distance query of the default distance callback on one pair: writes the pair's
+/// distance into `data.result` and the pruning bound `dist`. Returns `true`, which stops
+/// the manager's query, once the objects touch or overlap or `data.done` is set.
+///
+/// # Errors
+/// The errors of [`distance_objects`].
+pub fn default_distance_function(
+    o1: &CollisionObject<'_>,
+    o2: &CollisionObject<'_>,
+    data: &mut DistanceData,
+    dist: &mut f64,
+) -> Result<bool, Error> {
+    if data.done {
+        *dist = data.result.min_distance;
+        return Ok(true);
+    }
+    distance_objects(o1, o2, &mut data.request, &mut data.result)?;
+    *dist = data.result.min_distance;
+    if *dist <= 0.0 {
+        return Ok(true);
+    }
+    Ok(data.done)
 }
 
 /// Collects every candidate pair the manager reports, in the order reported.
@@ -119,6 +164,45 @@ mod tests {
         assert_eq!(cb.get_collision_pairs(), &[(1, 2), (3, 1)]);
         cb.init();
         assert_eq!(cb.num_collision_pairs(), 0);
+    }
+
+    #[test]
+    fn default_functions_query_pairs() {
+        use crate::collision::{CollisionGeometry, CollisionGeometryRef};
+        use crate::math::{Transform3s, Vec3s};
+        use crate::shape::Sphere;
+
+        let sphere = Sphere::new(0.5);
+        let mut geom = CollisionGeometry::default();
+        geom.compute_local_aabb((&sphere).into()).unwrap();
+        let at = |x: f64| {
+            CollisionObject::new(
+                CollisionGeometryRef::new(&sphere, &geom),
+                Transform3s::from_translation(Vec3s::new(x, 0.0, 0.0)),
+            )
+        };
+        let (a, b, c) = (at(0.0), at(0.8), at(3.0));
+
+        let mut cd = CollisionData::default();
+        assert!(!default_collision_function(&a, &c, &mut cd).unwrap());
+        assert!(default_collision_function(&a, &b, &mut cd).unwrap());
+        assert!(cd.done && cd.result.num_contacts() == 1);
+        assert!(default_collision_function(&a, &c, &mut cd).unwrap());
+        assert_eq!(
+            cd.result.num_contacts(),
+            1,
+            "a done query runs no narrow phase"
+        );
+
+        let mut dd = DistanceData::default();
+        let mut dist = f64::MAX;
+        assert!(!default_distance_function(&a, &c, &mut dd, &mut dist).unwrap());
+        assert!((dist - 2.0).abs() < 1e-12);
+        assert!(default_distance_function(&a, &b, &mut dd, &mut dist).unwrap());
+        assert!(dist <= 0.0);
+        dd.done = true;
+        assert!(default_distance_function(&a, &c, &mut dd, &mut dist).unwrap());
+        assert_eq!(dist, dd.result.min_distance);
     }
 
     #[test]
