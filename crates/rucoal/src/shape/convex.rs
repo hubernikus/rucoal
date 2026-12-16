@@ -243,7 +243,9 @@ fn reorder_triangle(convex: &ConvexBase, tri: &mut Triangle) {
 /// Neighbours of each of `num_points` vertices: the vertices next to it along the
 /// boundary of any polygon, in increasing order.
 fn neighbors_of<P: Polygon>(num_points: usize, polygons: &[P]) -> Result<Neighbors, Error> {
-    let mut nneighbors = vec![BTreeSet::new(); num_points];
+    // Sorted, deduplicated (vertex, neighbour) keys replace a set per vertex: height field
+    // queries build a small polytope per cell, where the sets' allocations dominated.
+    let mut keys = Vec::with_capacity(2 * polygons.iter().map(Polygon::len).sum::<usize>());
     for polygon in polygons {
         let n = polygon.len();
         for j in 0..n {
@@ -253,21 +255,32 @@ fn neighbors_of<P: Polygon>(num_points: usize, polygons: &[P]) -> Result<Neighbo
             if pi >= num_points || pj >= num_points || pk >= num_points {
                 return Err(Error::InvalidArgument("Polygon vertex index out of range."));
             }
-            nneighbors[pj].insert(count(pi)?);
-            nneighbors[pj].insert(count(pk)?);
+            let pj = u64::from(count(pj)?) << 32;
+            keys.push(pj | u64::from(count(pi)?));
+            keys.push(pj | u64::from(count(pk)?));
         }
     }
+    keys.sort_unstable();
+    keys.dedup();
     let mut flat = Neighbors {
         offsets: Vec::with_capacity(num_points + 1),
-        indices: Vec::new(),
+        indices: Vec::with_capacity(keys.len()),
     };
     flat.offsets.push(0);
-    for set in nneighbors {
-        if set.len() >= usize::from(u8::MAX) {
+    let mut rest = keys.as_slice();
+    for v in 0..count(num_points)? {
+        let len = rest.partition_point(|key| key >> 32 == u64::from(v));
+        if len >= usize::from(u8::MAX) {
             return Err(Error::InvalidArgument("Too many neighbors."));
         }
-        flat.indices.extend(set);
+        let (own, tail) = rest.split_at(len);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the low half is the neighbour"
+        )]
+        flat.indices.extend(own.iter().map(|key| *key as u32));
         flat.offsets.push(count(flat.indices.len())?);
+        rest = tail;
     }
     Ok(flat)
 }
@@ -740,6 +753,28 @@ mod tests {
     }
 
     #[test]
+    fn neighbors_sorted_unique_per_vertex() {
+        let quads = [
+            Quadrilateral::new(0, 1, 2, 3),
+            Quadrilateral::new(3, 2, 1, 4),
+        ];
+        let nn = neighbors_of(6, &quads).unwrap();
+        assert_eq!(nn.len(), 6);
+        let expected: [&[u32]; 6] = [&[1, 3], &[0, 2, 4], &[1, 3], &[0, 2, 4], &[1, 3], &[]];
+        for (v, e) in expected.iter().enumerate() {
+            assert_eq!(&nn[v], *e);
+        }
+        let fan = |n: usize| {
+            (1..n)
+                .map(|i| Triangle::new(0, i, i + 1))
+                .collect::<Vec<_>>()
+        };
+        assert!(neighbors_of(256, &fan(254)).is_ok());
+        assert!(neighbors_of(257, &fan(255)).is_err());
+        assert!(neighbors_of(3, &[Triangle::new(0, 1, 3)]).is_err());
+    }
+
+    #[test]
     fn convex_from_polygons() {
         let pts = Arc::new(vec![Vec3s::zeros(), Vec3s::x(), Vec3s::y(), Vec3s::z()]);
         let tris = Arc::new(vec![
@@ -803,5 +838,70 @@ mod tests {
             assert_eq!(ws.points[k].dot(dir), best);
             assert_eq!(hv[usize::try_from(ws.indices[k]).unwrap()], ws.points[k]);
         }
+    }
+
+    #[test]
+    fn neighbors_match_one_set_per_vertex() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            usize::try_from(seed % u64::try_from(n).unwrap_or(1)).unwrap_or(0)
+        };
+        let expected = |num_points: usize, polygons: &[Vec<usize>]| {
+            let mut sets = vec![BTreeSet::new(); num_points];
+            for p in polygons {
+                let n = p.len();
+                for j in 0..n {
+                    sets[p[j]].insert(u32::try_from(p[(j + n - 1) % n]).unwrap_or(u32::MAX));
+                    sets[p[j]].insert(u32::try_from(p[(j + 1) % n]).unwrap_or(u32::MAX));
+                }
+            }
+            sets
+        };
+        let check = |num_points: usize, polygons: &[Vec<usize>], nn: &Neighbors| {
+            let sets = expected(num_points, polygons);
+            assert_eq!(nn.len(), num_points);
+            for (v, set) in sets.iter().enumerate() {
+                assert_eq!(nn[v].iter().copied().collect::<BTreeSet<_>>(), *set);
+                assert!(nn[v].is_sorted() && nn[v].len() == set.len());
+            }
+        };
+        // Isolated vertices, repeated and degenerate faces, both polygon kinds.
+        for num_points in [1, 2, 3, 7, 40] {
+            for _ in 0..20 {
+                let tris: Vec<Vec<usize>> = (0..next(30))
+                    .map(|_| (0..3).map(|_| next(num_points)).collect())
+                    .collect();
+                let mut all = tris.clone();
+                all.extend_from_within(..tris.len() / 2);
+                let triangles: Vec<Triangle> = all
+                    .iter()
+                    .map(|t| Triangle::new(t[0], t[1], t[2]))
+                    .collect();
+                check(
+                    num_points,
+                    &all,
+                    &neighbors_of(num_points, &triangles).unwrap(),
+                );
+                let quads: Vec<Vec<usize>> = (0..next(30))
+                    .map(|_| (0..4).map(|_| next(num_points)).collect())
+                    .collect();
+                let quadrilaterals: Vec<Quadrilateral> = quads
+                    .iter()
+                    .map(|q| Quadrilateral::new(q[0], q[1], q[2], q[3]))
+                    .collect();
+                check(
+                    num_points,
+                    &quads,
+                    &neighbors_of(num_points, &quadrilaterals).unwrap(),
+                );
+            }
+        }
+        // Vertex indices that would overlap if the key packing were narrower.
+        let wide = Triangle::new(70_000, 1, 65_536);
+        let nn = neighbors_of(70_001, &[wide]).unwrap();
+        check(70_001, &[vec![70_000, 1, 65_536]], &nn);
     }
 }
