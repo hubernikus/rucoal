@@ -111,7 +111,9 @@ jobs:
           otool -l "$so" | grep -E '^ *(minos|version) '
           otool -L "$so"
           # Only the system may provide shared libraries; a Homebrew path would break other Macs.
-          if otool -L "$so" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+          # otool -L lists the extension's own install name first; -D prints just that line.
+          if otool -L "$so" | tail -n +2 | grep -vF "$(otool -D "$so" | tail -n 1)" \
+            | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
             echo "::error::the extension links a non-system library"
             exit 1
           fi
