@@ -19,6 +19,7 @@ use rucoal::traversal::AnyShapeRef;
 
 use crate::bv::PyAabb;
 use crate::bvh::PyBvhModelBase;
+use crate::hfield::{PyHeightFieldAabb, PyHeightFieldObbrss};
 use crate::math::{PyTransform3s, list3, mat3, rows3, vec3};
 use crate::shape::{
     PyBox, PyCapsule, PyCollisionGeometry, PyCone, PyConvexBase, PyCylinder, PyEllipsoid,
@@ -628,10 +629,12 @@ pub(crate) enum Geometry<'py> {
     Plane(PyRef<'py, PyPlane>),
     Convex(PyRef<'py, PyConvexBase>),
     Bvh(PyRef<'py, PyBvhModelBase>),
+    HfAabb(PyRef<'py, PyHeightFieldAabb>),
+    HfObbrss(PyRef<'py, PyHeightFieldObbrss>),
 }
 
 impl<'py> Geometry<'py> {
-    /// Borrows a shape or mesh; other objects raise `TypeError`.
+    /// Borrows a shape, mesh or height field; other objects raise `TypeError`.
     pub(crate) fn new(obj: &Bound<'py, PyAny>) -> PyResult<Self> {
         macro_rules! try_cast {
             ($($py:ident => $variant:ident),*) => {$(
@@ -651,7 +654,9 @@ impl<'py> Geometry<'py> {
             PyHalfspace => Halfspace,
             PyPlane => Plane,
             PyConvexBase => Convex,
-            PyBvhModelBase => Bvh
+            PyBvhModelBase => Bvh,
+            PyHeightFieldAabb => HfAabb,
+            PyHeightFieldObbrss => HfObbrss
         );
         Err(PyTypeError::new_err(format!(
             "unsupported geometry {}",
@@ -673,6 +678,8 @@ impl<'py> Geometry<'py> {
             Self::Plane(g) => (&g.0).into(),
             Self::Convex(g) => (&g.0.base).into(),
             Self::Bvh(g) => (&g.0).into(),
+            Self::HfAabb(g) => (&g.0).into(),
+            Self::HfObbrss(g) => (&g.0).into(),
         }
     }
 

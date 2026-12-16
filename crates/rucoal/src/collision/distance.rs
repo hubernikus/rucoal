@@ -2,12 +2,14 @@
 //!
 //! Every pair of shapes but triangles has a distance; a mesh with oriented volumes (OBB,
 //! RSS, kIOS, OBBRSS) has one to any shape but a triangle; a mesh has one to a mesh of the
-//! same volume type unless its volumes are k-DOPs. A shape and a mesh are queried mesh
-//! first and the result turned back to the caller's order, primitive indices excepted.
+//! same volume type unless its volumes are k-DOPs. A height field and a shape other than a
+//! triangle pass the type check, but their distance is not implemented. A shape and a mesh
+//! or height field are queried mesh or height field first and the result turned back to the
+//! caller's order, primitive indices excepted.
 
 use std::time::Instant;
 
-use super::collide::{check_pair, elapsed_us, is_shape};
+use super::collide::{check_pair, elapsed_us, is_hfield, is_shape};
 use super::collision_data::{CpuTimes, DistanceRequest, DistanceResult};
 use super::collision_object::{AnyGeometryRef, CollisionGeometryRef, CollisionObject, NodeType};
 use crate::Error;
@@ -25,6 +27,7 @@ fn distance_supported(n1: NodeType, n2: NodeType) -> bool {
     let shape = |n| is_shape(n) && n != N::GeomTriangle;
     (shape(n1) && shape(n2))
         || (matches!(n1, N::BvObb | N::BvRss | N::BvKios | N::BvObbrss) && shape(n2))
+        || (is_hfield(n1) && shape(n2))
         || (matches!(
             n1,
             N::BvAabb | N::BvObb | N::BvRss | N::BvKios | N::BvObbrss
@@ -102,6 +105,11 @@ fn dispatch(
         (G::Rss(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
         (G::Kios(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
         (G::Obbrss(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
+        (G::HfAabb(_) | G::HfObbrss(_), G::Shape(s)) if !matches!(s, AnyShapeRef::Triangle(_)) => {
+            Some(Err(Error::InvalidArgument(
+                "Distance between a height field and a shape is not implemented",
+            )))
+        }
         (G::Aabb(m1), G::Aabb(m2)) => Some(MeshQueries::mesh_distance(
             m1, tf1, m2, tf2, request, result,
         )),

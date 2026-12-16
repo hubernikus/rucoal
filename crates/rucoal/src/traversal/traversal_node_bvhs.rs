@@ -7,7 +7,7 @@ use super::traversal_node_base::{
     CollisionTraversalNode, DistanceTraversalNode, TraversalNode, TraversalStatistics,
 };
 use crate::Error;
-use crate::bv::aabb::Aabb;
+use crate::bv::aabb::{self, Aabb};
 use crate::bv::kdop::Kdop;
 use crate::bv::kios::{self, Kios};
 use crate::bv::obb::{self, Obb};
@@ -162,7 +162,7 @@ macro_rules! oriented_bv {
     )*};
 }
 
-oriented_bv!(Obb => obb, Rss => rss, Kios => kios, Obbrss => obbrss);
+oriented_bv!(Aabb => aabb, Obb => obb, Rss => rss, Kios => kios, Obbrss => obbrss);
 
 macro_rules! oriented_distance_bv {
     ($($bv:ty => $module:ident),* $(,)?) => {$(
