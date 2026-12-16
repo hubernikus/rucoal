@@ -366,3 +366,25 @@ def test_oversized_storage_raises(impl: ModuleType, case: str) -> None:
     for m in (REF, impl):
         with pytest.raises(error):
             make(m)
+
+
+def frame_rows(m: ModuleType) -> list[list[float]]:
+    """Return a patch's frame after changes through a held reference and assignment."""
+    p = m.ContactPatch()
+    tf = p.tf
+    tf.setTranslation(np.array([0.0, 0.0, 1.0]))
+    p.addPoint(np.array([0.5, 0.25, 7.0]))
+    rows = [list(p.getPoint(0)), list(p.tf.getTranslation())]
+    p.tf = m.Transform3s(np.eye(3), np.array([0.0, 0.0, 2.0]))
+    rows.append(list(tf.getTranslation()))
+    p.clear()
+    rows.append(list(tf.getTranslation()))
+    del p
+    tf.setTranslation(np.array([0.0, 0.0, 3.0]))
+    rows.append(list(tf.getTranslation()))
+    return rows
+
+
+def test_patch_frame_is_a_reference(impl: ModuleType) -> None:
+    """`patch.tf` is the patch's frame, not a copy, and outlives the patch."""
+    assert frame_rows(impl) == frame_rows(REF)
