@@ -193,19 +193,26 @@ fn heights<'de, D: serde::Deserializer<'de>>(d: D) -> Result<MatrixXs, D::Error>
 
 impl<BV> HeightField<BV> {
     /// Whether the grids match the heights and the nodes form a tree of blocks of cells:
-    /// children follow their parent, and every block lies inside the grid.
+    /// the node count is the number of nodes, children follow their parent, no node has
+    /// two parents, and every block lies inside the grid.
     fn check(&self) -> Result<(), &'static str> {
         let (ny, nx) = self.heights.shape();
         let num_bvs = self.num_bvs as usize;
-        if self.x_grid.len() != nx || self.y_grid.len() != ny || num_bvs > self.bvs.len() {
+        if self.x_grid.len() != nx || self.y_grid.len() != ny || num_bvs != self.bvs.len() {
             return Err("the grids or nodes do not fit the heights");
         }
         let inside = |id: usize, size: usize, n: usize| {
             size > 0 && id.checked_add(size).is_some_and(|end| end < n)
         };
+        // A node that is the child of two parents would make traversals exponential.
+        let mut has_parent = vec![false; num_bvs];
         for (i, node) in self.bvs[..num_bvs].iter().enumerate() {
             let n = node.base;
-            let children_fit = n.is_leaf() || n.left_child() > i && n.left_child() < num_bvs - 1;
+            let children_fit = n.is_leaf()
+                || n.left_child() > i
+                    && n.left_child() < num_bvs - 1
+                    && !std::mem::replace(&mut has_parent[n.left_child()], true)
+                    && !std::mem::replace(&mut has_parent[n.right_child()], true);
             if !children_fit || !inside(n.x_id, n.x_size, nx) || !inside(n.y_id, n.y_size, ny) {
                 return Err("a node indexes a missing node or cell");
             }
@@ -650,7 +657,15 @@ mod tests {
         assert!(rejected(|hf| hf.bvs[0].base.x_size = 4));
         assert!(rejected(|hf| hf.bvs[0].base.y_id = usize::MAX));
         assert!(rejected(|hf| hf.num_bvs += 1));
+        // Every stored node is walked, so a count below the nodes leaves some unchecked.
+        assert!(rejected(|hf| hf.num_bvs = 0));
         assert!(rejected(|hf| hf.x_grid = VecXs::zeros(3)));
+        // The root's right child takes its left child's children too.
+        assert!(rejected(|hf| {
+            let (a, b) = (hf.bvs[0].base.left_child(), hf.bvs[0].base.right_child());
+            assert!(!hf.bvs[a].base.is_leaf() && !hf.bvs[b].base.is_leaf());
+            hf.bvs[b].base.first_child = hf.bvs[a].base.first_child;
+        }));
         // Rows and columns whose product overflows to the number of heights.
         let state = rmp_serde::to_vec(&(Vec::<f64>::new(), 1_usize << 32, 1_usize << 32)).unwrap();
         let mut d = rmp_serde::Deserializer::from_read_ref(&state);
