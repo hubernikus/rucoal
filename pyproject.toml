@@ -54,13 +54,17 @@ ignore = [
 "bench/*.py" = [
     "INP001", # standalone script, not a package
 ]
+"{examples,docs/render}/*.py" = [
+    "INP001", # standalone scripts, not a package
+    "T201",   # the scripts report by printing
+]
 "python/tests/**" = [
     "S101",   # pytest asserts
     "INP001", # pytest collects tests without a package
 ]
 
 [tool.ty.src]
-include = ["python", "bench"]
+include = ["python", "bench", "examples"]
 
 [tool.ty.terminal]
 error-on-warning = true

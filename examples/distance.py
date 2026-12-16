@@ -5,12 +5,12 @@ import numpy as np
 import rucoal
 
 
-def rotation_xz(rx: float, rz: float) -> np.ndarray:
+def rotation_xz(rx: float, rz: float) -> list[list[float]]:
     """Rotation about x by `rx`, then about z by `rz`, in radians."""
     cx, sx, cz, sz = np.cos(rx), np.sin(rx), np.cos(rz), np.sin(rz)
-    return np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]) @ np.array(
-        [[1, 0, 0], [0, cx, -sx], [0, sx, cx]]
-    )
+    rot_x = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+    rot_z = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+    return (rot_z @ rot_x).tolist()
 
 
 cube = rucoal.Box(1.0, 1.0, 1.0)

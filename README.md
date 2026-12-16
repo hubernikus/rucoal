@@ -6,6 +6,12 @@ collision detection and distance computation for Rust and Python.
 Status: pre-release (0.x).
 The API may still change between minor versions.
 
+Documentation: <https://hubernikus.github.io/rucoal/>
+
+![Distance and penetration between a box and a capsule](https://github.com/hubernikus/rucoal/releases/latest/download/distance.gif)
+![Contacts between a torus mesh and a terrain mesh](https://github.com/hubernikus/rucoal/releases/latest/download/mesh_contacts.gif)
+
+<!-- --8<-- [start:overview] -->
 ## Overview
 
 All lengths are in metres.
@@ -132,6 +138,7 @@ print(result.isCollision(), round(result.getContact(0).penetration_depth, 9))
 # True -0.2
 ```
 
+<!-- --8<-- [end:overview] -->
 ### From source
 
 Development runs in a Docker container built from `Dockerfile`:
@@ -140,6 +147,9 @@ Development runs in a Docker container built from `Dockerfile`:
 ./dev.sh                # shell in the container
 ./dev.sh make ci        # lint and test, Rust and Python
 PYTHON=0 ./dev.sh make test  # Rust only
+./dev.sh make media     # render and check the docs animations
+./dev.sh make docs      # build the docs site into site/
+RUCOAL_PORT=8000 ./dev.sh make docs-serve  # live docs preview on localhost:8000
 ```
 
 In a `./dev.sh` shell, `make build` builds the crates
