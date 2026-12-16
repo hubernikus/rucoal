@@ -158,7 +158,8 @@ A `v*` tag publishes to PyPI and crates.io and creates a GitHub release with SHA
 2. Merge that to `main`.
 3. Tag the merge commit: `git tag -a vX.Y.Z -m vX.Y.Z`.
 4. Push the tag: `git push origin vX.Y.Z`.
-5. The job checks that the tag equals the workspace version before anything is published.
+
+Nothing is built or published if the tag differs from the workspace version.
 
 One-time setup:
 - GitHub: create the environment `release` (Settings, Environments).
