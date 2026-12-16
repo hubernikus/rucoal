@@ -84,3 +84,24 @@ def test_manager_against_manager(impl: ModuleType, seed: int) -> None:
     assert rows[1][0] == rows[0][0]
     assert rows[1][2:] == rows[0][2:]
     close(rows[0][1], rows[1][1], gjk_tol(REF.DistanceRequest()), "min distance")
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_boxes_read_at_query_time(impl: ModuleType, seed: int) -> None:
+    """Leaf tests use the objects' current boxes and shapes even when the tree is stale."""
+    rows = []
+    for m in (REF, impl):
+        objects = scattered(m, seed)
+        mgr = manager(m, objects)
+        rng = np.random.default_rng(seed)
+        for obj in objects[::2]:
+            obj.setTranslation(rng.uniform(-1, 1, 3))
+            obj.computeAABB()
+        halfspace = SHAPES["Halfspace"](m)
+        objects[1].setCollisionGeometry(halfspace, True)  # noqa: FBT003 -- coal's positional API
+        collect, one = m.CollisionCallBackCollect(100), m.CollisionCallBackCollect(100)
+        mgr.collide(collect)
+        mgr.collide(objects[0], one)
+        rows.append([pair_mask(collect, objects, objects), pair_mask(one, objects[:1], objects)])
+    assert any(rows[0][0]), "scene must contain candidate pairs"
+    assert rows[1] == rows[0]

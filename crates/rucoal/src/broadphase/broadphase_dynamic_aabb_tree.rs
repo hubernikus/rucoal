@@ -178,7 +178,7 @@ impl<O: BroadPhaseObject> BroadPhaseCollisionManager<O> for DynamicAABBTreeColli
     fn collide_object(&self, obj: &O, callback: &mut dyn CollisionCallBackBase<O>) {
         callback.init();
         if let Some(root) = self.dtree.get_root() {
-            collision_recurse_query(&self.dtree, root, obj, callback);
+            collision_recurse_query(&self.dtree, root, &Query::new(obj), callback);
         }
     }
 
@@ -186,7 +186,7 @@ impl<O: BroadPhaseObject> BroadPhaseCollisionManager<O> for DynamicAABBTreeColli
         callback.init();
         if let Some(root) = self.dtree.get_root() {
             let mut min_dist = f64::MAX;
-            distance_recurse_query(&self.dtree, root, obj, callback, &mut min_dist);
+            distance_recurse_query(&self.dtree, root, &Query::new(obj), callback, &mut min_dist);
         }
     }
 
@@ -231,24 +231,37 @@ impl<O: BroadPhaseObject> BroadPhaseCollisionManager<O> for DynamicAABBTreeColli
     }
 }
 
+/// An object with its box and unboundedness, read once for all the tests of a query.
+struct Query<'a, O: BroadPhaseObject> {
+    obj: &'a O,
+    bv: O::BV,
+    unbounded: bool,
+}
+
+impl<'a, O: BroadPhaseObject> Query<'a, O> {
+    fn new(obj: &'a O) -> Self {
+        Self {
+            obj,
+            bv: obj.aabb(),
+            unbounded: obj.is_unbounded(),
+        }
+    }
+}
+
 /// Calls `callback` on two objects whose boxes overlap; a half-space or plane is tested
 /// exactly against the other's box, and two of them are always passed on.
 fn leaf_collide<O: BroadPhaseObject>(
     o1: &O,
-    o2: &O,
+    o2: &Query<'_, O>,
     callback: &mut dyn CollisionCallBackBase<O>,
 ) -> bool {
-    if o1.is_unbounded() && o2.is_unbounded() {
-        return callback.collide(o1, o2);
-    }
-    let overlap = if o1.is_unbounded() {
-        o1.overlap_unbounded(&o2.aabb())
-    } else if o2.is_unbounded() {
-        o2.overlap_unbounded(&o1.aabb())
-    } else {
-        o1.aabb().overlap(&o2.aabb())
+    let overlap = match (o1.is_unbounded(), o2.unbounded) {
+        (true, true) => true,
+        (true, false) => o1.overlap_unbounded(&o2.bv),
+        (false, true) => o2.obj.overlap_unbounded(&o1.aabb()),
+        (false, false) => o1.aabb().overlap(&o2.bv),
     };
-    overlap && callback.collide(o1, o2)
+    overlap && callback.collide(o1, o2.obj)
 }
 
 /// Whether two nodes, at most one of them a leaf (`leaf1`/`leaf2` its object), overlap.
@@ -278,7 +291,7 @@ fn collision_recurse<O: BroadPhaseObject>(
     let (n1, n2) = (trees.0.node(root1), trees.1.node(root2));
     match (n1.children, n2.children) {
         (None, None) => match (&n1.data, &n2.data) {
-            (Some(o1), Some(o2)) => leaf_collide(o1, o2, callback),
+            (Some(o1), Some(o2)) => leaf_collide(o1, &Query::new(o2), callback),
             _ => false,
         },
         _ if !node_collide(&n1.bv, n1.data.as_ref(), &n2.bv, n2.data.as_ref()) => false,
@@ -299,7 +312,7 @@ fn collision_recurse<O: BroadPhaseObject>(
 fn collision_recurse_query<O: BroadPhaseObject>(
     tree: &Tree<O>,
     root: NodeId,
-    query: &O,
+    query: &Query<'_, O>,
     callback: &mut dyn CollisionCallBackBase<O>,
 ) -> bool {
     let node = tree.node(root);
@@ -309,12 +322,16 @@ fn collision_recurse_query<O: BroadPhaseObject>(
             .as_ref()
             .is_some_and(|leaf| leaf_collide(leaf, query, callback));
     };
-    let query_bv = query.aabb();
-    if !node_collide(&node.bv, None, &query_bv, Some(query)) {
+    let overlap = if query.unbounded {
+        query.obj.overlap_unbounded(&node.bv)
+    } else {
+        node.bv.overlap(&query.bv)
+    };
+    if !overlap {
         return false;
     }
     let select_res = select(
-        &query_bv,
+        &query.bv,
         &tree.node(children[0]).bv,
         &tree.node(children[1]).bv,
     );
@@ -389,7 +406,7 @@ fn distance_recurse<O: BroadPhaseObject>(
 fn distance_recurse_query<O: BroadPhaseObject>(
     tree: &Tree<O>,
     root: NodeId,
-    query: &O,
+    query: &Query<'_, O>,
     callback: &mut dyn DistanceCallBackBase<O>,
     min_dist: &mut f64,
 ) -> bool {
@@ -398,11 +415,10 @@ fn distance_recurse_query<O: BroadPhaseObject>(
         return node
             .data
             .as_ref()
-            .is_some_and(|leaf| callback.distance(leaf, query, min_dist));
+            .is_some_and(|leaf| callback.distance(leaf, query.obj, min_dist));
     };
-    let query_bv = query.aabb();
-    let d1 = query_bv.distance(&tree.node(c0).bv);
-    let d2 = query_bv.distance(&tree.node(c1).bv);
+    let d1 = query.bv.distance(&tree.node(c0).bv);
+    let d2 = query.bv.distance(&tree.node(c1).bv);
     visit_closer_first((d1, c0), (d2, c1), min_dist, |c, min_dist| {
         distance_recurse_query(tree, c, query, callback, min_dist)
     })

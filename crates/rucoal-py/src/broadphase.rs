@@ -5,6 +5,8 @@
 //! in a Python subclass does not change what a manager query calls.
 
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use pyo3::exceptions::{PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
@@ -18,6 +20,7 @@ use rucoal::broadphase::{
 use rucoal::bv::aabb::Aabb;
 use rucoal::collision::CollisionObject;
 
+use crate::bv::PyAabb;
 use crate::collision::{
     Borrowed, PyCollisionObject, PyCollisionRequest, PyCollisionResult, PyDistanceRequest,
     PyDistanceResult,
@@ -26,17 +29,36 @@ use crate::py_error;
 use crate::shape::{PyHalfspace, PyPlane};
 
 /// A Python `CollisionObject` tracked by a manager, compared by identity.
-struct Handle(Py<PyCollisionObject>);
+///
+/// Clones share one allocation, so copying a handle does not touch the interpreter.
+#[derive(Clone)]
+struct Handle(Arc<HandleData>);
 
-impl Clone for Handle {
-    fn clone(&self) -> Self {
-        Python::attach(|py| Self(self.0.clone_ref(py)))
+struct HandleData {
+    obj: Py<PyCollisionObject>,
+    /// The object's world box, the one its `getAABB` returns.
+    aabb: Py<PyAabb>,
+    unbounded: Arc<AtomicBool>,
+}
+
+impl Handle {
+    fn new(obj: &Bound<'_, PyCollisionObject>) -> Self {
+        let o = obj.borrow();
+        Self(Arc::new(HandleData {
+            obj: obj.clone().unbind(),
+            aabb: o.aabb.clone_ref(obj.py()),
+            unbounded: Arc::clone(&o.unbounded),
+        }))
+    }
+
+    fn obj(&self, py: Python<'_>) -> Py<PyCollisionObject> {
+        self.0.obj.clone_ref(py)
     }
 }
 
 impl PartialEq for Handle {
     fn eq(&self, other: &Self) -> bool {
-        self.0.is(&other.0)
+        self.0.obj.is(&other.0.obj)
     }
 }
 
@@ -44,7 +66,7 @@ impl Eq for Handle {}
 
 impl Hash for Handle {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        std::ptr::hash(self.0.as_ptr(), state);
+        std::ptr::hash(self.0.obj.as_ptr(), state);
     }
 }
 
@@ -52,20 +74,16 @@ impl BroadPhaseObject for Handle {
     type BV = Aabb;
 
     fn aabb(&self) -> Aabb {
-        Python::attach(|py| self.0.bind(py).borrow().aabb.bind(py).borrow().0)
+        Python::attach(|py| self.0.aabb.bind(py).borrow().0)
     }
 
     fn is_unbounded(&self) -> bool {
-        Python::attach(|py| {
-            let o = self.0.bind(py).borrow();
-            let g = o.geometry.bind(py);
-            g.is_instance_of::<PyHalfspace>() || g.is_instance_of::<PyPlane>()
-        })
+        self.0.unbounded.load(Ordering::Relaxed)
     }
 
     fn overlap_unbounded(&self, bv: &Aabb) -> bool {
         Python::attach(|py| {
-            let o = self.0.bind(py).borrow();
+            let o = self.0.obj.bind(py).borrow();
             let g = o.geometry.bind(py);
             if let Ok(h) = g.cast::<PyHalfspace>() {
                 return bv.overlap_halfspace(&h.borrow().0.transform(&o.tf));
@@ -380,8 +398,12 @@ impl PyCollisionCallBackCollect {
         self.0.init();
     }
 
-    fn collide(&mut self, o1: Py<PyCollisionObject>, o2: Py<PyCollisionObject>) -> bool {
-        self.0.collide(&Handle(o1), &Handle(o2))
+    fn collide(
+        &mut self,
+        o1: &Bound<'_, PyCollisionObject>,
+        o2: &Bound<'_, PyCollisionObject>,
+    ) -> bool {
+        self.0.collide(&Handle::new(o1), &Handle::new(o2))
     }
 
     #[pyo3(name = "numCollisionPairs")]
@@ -397,23 +419,24 @@ impl PyCollisionCallBackCollect {
         self.0
             .get_collision_pairs()
             .iter()
-            .map(|(a, b)| (a.0.clone_ref(py), b.0.clone_ref(py)))
+            .map(|(a, b)| (a.obj(py), b.obj(py)))
             .collect()
     }
 
     /// `exist(o1, o2)` or `exist((o1, o2))`: whether the pair was collected in this order.
     #[pyo3(signature = (*args))]
     fn exist(&self, args: &Bound<'_, PyTuple>) -> PyResult<bool> {
-        let (o1, o2): (Py<PyCollisionObject>, Py<PyCollisionObject>) = match args.len() {
-            1 => args.get_item(0)?.extract()?,
-            2 => args.extract()?,
-            n => {
-                return Err(PyTypeError::new_err(format!(
-                    "no exist overload takes {n} arguments"
-                )));
-            }
-        };
-        Ok(self.0.exist(&Handle(o1), &Handle(o2)))
+        let (o1, o2): (Bound<'_, PyCollisionObject>, Bound<'_, PyCollisionObject>) =
+            match args.len() {
+                1 => args.get_item(0)?.extract()?,
+                2 => args.extract()?,
+                n => {
+                    return Err(PyTypeError::new_err(format!(
+                        "no exist overload takes {n} arguments"
+                    )));
+                }
+            };
+        Ok(self.0.exist(&Handle::new(&o1), &Handle::new(&o2)))
     }
 }
 
@@ -443,10 +466,12 @@ impl CollisionCallBackBase<Handle> for CollisionAdapter<'_> {
             return true;
         }
         match &mut self.target {
-            CollisionTarget::Default(cb) => cb.run(self.py, &o1.0, &o2.0).unwrap_or_else(|e| {
-                self.err = Some(e);
-                true
-            }),
+            CollisionTarget::Default(cb) => {
+                cb.run(self.py, &o1.0.obj, &o2.0.obj).unwrap_or_else(|e| {
+                    self.err = Some(e);
+                    true
+                })
+            }
             CollisionTarget::Collect(cb) => cb.0.collide(o1, o2),
         }
     }
@@ -493,7 +518,7 @@ impl DistanceCallBackBase<Handle> for DistanceAdapter<'_> {
             return true;
         }
         self.target
-            .run(self.py, &o1.0, &o2.0, dist)
+            .run(self.py, &o1.0.obj, &o2.0.obj, dist)
             .unwrap_or_else(|e| {
                 self.err = Some(e);
                 true
@@ -539,7 +564,7 @@ fn query_args<'py>(
         2 => {
             let first = args.get_item(0)?;
             let with = if let Ok(o) = first.cast::<PyCollisionObject>() {
-                QueryWith::Object(Handle(o.clone().unbind()))
+                QueryWith::Object(Handle::new(o))
             } else {
                 QueryWith::Manager(first.cast::<PyBroadPhaseCollisionManager>()?.try_borrow()?)
             };
@@ -559,19 +584,19 @@ pub(crate) struct PyBroadPhaseCollisionManager(Manager);
 #[pymethods]
 impl PyBroadPhaseCollisionManager {
     #[pyo3(name = "registerObjects")]
-    fn register_objects(&mut self, other_objs: Vec<Py<PyCollisionObject>>) {
-        let objs: Vec<Handle> = other_objs.into_iter().map(Handle).collect();
+    fn register_objects(&mut self, other_objs: Vec<Bound<'_, PyCollisionObject>>) {
+        let objs: Vec<Handle> = other_objs.into_iter().map(|o| Handle::new(&o)).collect();
         self.0.register_objects(&objs);
     }
 
     #[pyo3(name = "registerObject")]
-    fn register_object(&mut self, obj: Py<PyCollisionObject>) {
-        self.0.register_object(Handle(obj));
+    fn register_object(&mut self, obj: &Bound<'_, PyCollisionObject>) {
+        self.0.register_object(Handle::new(obj));
     }
 
     #[pyo3(name = "unregisterObject")]
-    fn unregister_object(&mut self, obj: Py<PyCollisionObject>) {
-        self.0.unregister_object(&Handle(obj));
+    fn unregister_object(&mut self, obj: &Bound<'_, PyCollisionObject>) {
+        self.0.unregister_object(&Handle::new(obj));
     }
 
     /// `update()`, `update(obj)` or `update(objs)`: reads the objects' boxes again.
@@ -582,10 +607,10 @@ impl PyBroadPhaseCollisionManager {
             1 => {
                 let arg = args.get_item(0)?;
                 if let Ok(o) = arg.cast::<PyCollisionObject>() {
-                    self.0.update_object(&Handle(o.clone().unbind()))
+                    self.0.update_object(&Handle::new(o))
                 } else {
-                    let objs: Vec<Py<PyCollisionObject>> = arg.extract()?;
-                    let objs: Vec<Handle> = objs.into_iter().map(Handle).collect();
+                    let objs: Vec<Bound<'_, PyCollisionObject>> = arg.extract()?;
+                    let objs: Vec<Handle> = objs.iter().map(Handle::new).collect();
                     self.0.update_objects(&objs)
                 }
             }
@@ -615,8 +640,8 @@ impl PyBroadPhaseCollisionManager {
     }
 
     #[pyo3(name = "getObjects")]
-    fn get_objects(&self) -> Vec<Py<PyCollisionObject>> {
-        self.0.get_objects().into_iter().map(|h| h.0).collect()
+    fn get_objects(&self, py: Python<'_>) -> Vec<Py<PyCollisionObject>> {
+        self.0.get_objects().iter().map(|h| h.obj(py)).collect()
     }
 
     /// `collide(callback)`, `collide(obj, callback)` or `collide(other_manager, callback)`.
