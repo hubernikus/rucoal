@@ -149,7 +149,8 @@ def test_broadphase_contacts_keep_their_geometries() -> None:
     callback.data.request.num_max_contacts = 100
     manager.collide(callback)
     contacts = callback.data.result.getContacts()
-    pairs = sorted(sorted((spheres.index(c.o1), spheres.index(c.o2))) for c in contacts)
+    ids = [id(s) for s in spheres]
+    pairs = sorted(sorted((ids.index(id(c.o1)), ids.index(id(c.o2)))) for c in contacts)
     assert pairs == [[i, i + 1] for i in range(5)]
     del contacts
     held = sys.getrefcount(spheres[0])
