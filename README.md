@@ -44,7 +44,7 @@ or at the centre of the node's volume.
   and, on request, a lower bound on the distance.
 - `distance` returns the minimum distance, the nearest points and the normal,
   and a signed distance when the geometries penetrate.
-- `compute_contact_patch` turns a collision into planar contact patches.
+- Contact patch computation turns a collision into planar contact patches.
 - Shape pairs with a closed-form solution use it:
   sphere with sphere, box, capsule, cylinder or triangle;
   capsule with capsule;
