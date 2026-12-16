@@ -3,7 +3,7 @@
 Each variant drops the blocks between `<!-- <tag> -->` and `<!-- /<tag> -->` marker lines
 of the tags it excludes and keeps the content of the other blocks.
 A block between `<!-- <tag>` and `/<tag> -->` is the same, but GitHub hides it as a comment,
-so it can hold what only the crates.io or PyPI page shows; it must not contain `-->`.
+so it can hold what only the crates.io or PyPI page shows; it must not contain `-->` or `--!>`.
 Markers inside code fences are content.
 It also drops the docs snippet markers, which only the docs site needs.
 `--check` fails instead of writing when a committed variant is stale.
@@ -26,6 +26,8 @@ MARKER = re.compile(r"<!--\s*/?\s*[\w -]*[-_ ]only\b|[\w -]*[-_ ]only\s*-->", re
 # Groups: comment start, closing slash, tag, comment end.
 MARKER_LINE = re.compile(r"(<!--)?\s*(/?)\s*([\w -]*?)\s*(-->)?")
 FENCE = re.compile(r"(`{3,}|~{3,})")
+# Either ends an HTML comment, so inside a hidden block it would show the rest on GitHub.
+COMMENT_END = re.compile(r"--!?>")
 SNIPPET = re.compile(r"<!-- --8<-- \[(start|end):[\w-]+\] -->")
 
 
@@ -69,8 +71,8 @@ def variant(text: str, drop: set[str]) -> str:
         if prose and MARKER.search(line):
             open_tag = _open_tag(stripped, number, open_tag)
             removed = True
-        elif open_tag and open_tag[1] and "-->" in line:
-            msg = f"README.md:{number}: `-->` inside a block hidden on GitHub"
+        elif open_tag and open_tag[1] and COMMENT_END.search(line):
+            msg = f"README.md:{number}: `-->` or `--!>` inside a block hidden on GitHub"
             raise ValueError(msg)
         elif (open_tag and open_tag[0] in drop) or (prose and SNIPPET.fullmatch(stripped)):
             removed = True

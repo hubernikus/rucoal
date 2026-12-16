@@ -111,3 +111,9 @@ def test_rejects_broken_hidden_blocks(text: str) -> None:
     """Mixed, reversed, everywhere-hidden or prematurely closed hidden blocks fail."""
     with pytest.raises(ValueError, match=r"marker|-->"):
         readme_variants.variant(text, set())
+
+
+def test_rejects_bang_comment_end_in_hidden_block() -> None:
+    """`--!>` also ends an HTML comment, so it would show the rest of a hidden block."""
+    with pytest.raises(ValueError, match="--!>"):
+        readme_variants.variant("<!-- rust-only\na --!> b\n/rust-only -->\n", set())
