@@ -5,6 +5,8 @@
 //! finds the shapes in collision, EPA expands its simplex into a polytope to find
 //! the penetration depth and normal. All computations are in the frame of shape0.
 
+use std::cell::Cell;
+
 use crate::math::tools::triple;
 use crate::math::{
     GjkConvergenceCriterion, GjkConvergenceCriterionType, GjkVariant, SupportFuncGuess, Vec3s,
@@ -1039,6 +1041,16 @@ fn bind(fc: &mut [SimplexFace], fa: usize, ea: usize, fb: usize, eb: usize) {
     fc[fb].adjacent_faces[eb] = fa;
 }
 
+/// Vertex and face storage of an EPA no longer used.
+type Storage = (Vec<SimplexV>, Vec<SimplexFace>);
+
+thread_local! {
+    /// Storage of the last EPA dropped on this thread. Every query builds its own solver,
+    /// and filling fresh storage cost about as much as a short EPA run. A run overwrites
+    /// every entry it reads, so leftover contents do not change results.
+    static SPARE_STORAGE: Cell<Storage> = const { Cell::new((Vec::new(), Vec::new())) };
+}
+
 /// EPA algorithm.
 #[derive(Clone, Debug)]
 pub struct Epa {
@@ -1068,6 +1080,20 @@ pub struct Epa {
     /// Whether the storage is sized for the last reset; deferred
     /// to the first run, as most solvers never need EPA.
     storage_ready: bool,
+}
+
+impl Drop for Epa {
+    fn drop(&mut self) {
+        if self.fc_store.capacity() == 0 {
+            return;
+        }
+        let storage = (
+            std::mem::take(&mut self.sv_store),
+            std::mem::take(&mut self.fc_store),
+        );
+        // Fails only while the thread exits, when the storage is freed instead.
+        let _ = SPARE_STORAGE.try_with(|spare| spare.set(storage));
+    }
 }
 
 impl Epa {
@@ -1158,12 +1184,16 @@ impl Epa {
         self.storage_ready = false;
     }
 
-    /// Sizes the storage, once per reset.
+    /// Sizes the storage, once per reset; storage never sized before is taken from the
+    /// last EPA dropped on this thread.
     fn prepare_storage(&mut self) {
         if self.storage_ready {
             return;
         }
         self.storage_ready = true;
+        if self.fc_store.capacity() == 0 && self.sv_store.capacity() == 0 {
+            (self.sv_store, self.fc_store) = SPARE_STORAGE.take();
+        }
         self.sv_store
             .resize(self.get_num_max_vertices(), SimplexV::default());
         self.fc_store
@@ -1597,6 +1627,39 @@ mod tests {
         assert!((epa.depth - 0.2).abs() < 1e-6);
         assert!((epa.normal - Vec3s::x()).norm() < 1e-6);
         assert!(epa.get_num_faces() >= 4 && epa.get_num_vertices() >= 4);
+    }
+
+    #[test]
+    fn epa_reuses_storage_of_dropped_epa() {
+        let b = Box::new(1.0, 1.0, 1.0);
+        let tf = Transform3s::from_translation(Vec3s::new(0.8, 0.1, 0.05));
+        let mut md = MinkowskiDiff::new(
+            ShapeRef::Box(&b),
+            ShapeRef::Box(&b),
+            &Transform3s::identity(),
+            &tf,
+            SupportOptions::NoSweptSphere,
+        );
+        let guess = Vec3s::x();
+        let mut run = |max_iterations: usize| {
+            let mut gjk = Gjk::new(128, 1e-6);
+            gjk.evaluate(&mut md, &guess, &SupportFuncGuess::zeros());
+            let mut epa = Epa::new(max_iterations, 1e-6);
+            epa.evaluate(&mut gjk, &mut md, &-guess);
+            let storage = epa.fc_store.as_ptr();
+            (
+                (epa.status, epa.depth, epa.normal, epa.result.clone()),
+                storage,
+            )
+        };
+        let (first, storage) = run(64);
+        let (second, reused) = run(64);
+        assert_eq!(first, second);
+        assert_eq!(storage, reused);
+        let (fewer, _) = run(1);
+        let (again, _) = run(64);
+        assert_eq!(first, again);
+        assert_ne!(first.0, fewer.0);
     }
 
     #[test]
