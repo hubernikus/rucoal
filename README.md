@@ -47,7 +47,7 @@ or at the centre of the node's volume.
 - Every other convex pair runs GJK on the Minkowski difference.
   Variants: plain, Polyak or Nesterov acceleration.
   Convergence criteria: default, duality gap or hybrid, each relative or absolute.
-  The initial guess comes from the shape centres, a cached result or the bounding volumes.
+  The initial guess is a fixed direction, a cached result or the bounding volume centres.
   When GJK finds the shapes intersecting, EPA computes the penetration depth and normal.
 - BVH, height field and octree queries traverse both trees,
   prune pairs of disjoint bounding volumes,
