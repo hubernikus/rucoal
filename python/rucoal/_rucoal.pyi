@@ -314,10 +314,10 @@ class DistanceResult(_QueryResult):
 
 class CollisionObject:
     @overload
-    def __init__(self, geometry: CollisionGeometry, compute_local_aabb: bool = True) -> None: ...
+    def __init__(self, geometry: CollisionGeometry, compute_local_aabb: bool = True, /) -> None: ...
     @overload
     def __init__(
-        self, geometry: CollisionGeometry, tf: Transform3s, compute_local_aabb: bool = True
+        self, geometry: CollisionGeometry, tf: Transform3s, compute_local_aabb: bool = True, /
     ) -> None: ...
     @overload
     def __init__(
@@ -326,6 +326,7 @@ class CollisionObject:
         rotation: Mat3,
         translation: Vec3,
         compute_local_aabb: bool = True,
+        /,
     ) -> None: ...
     def getObjectType(self) -> OBJECT_TYPE: ...
     def getNodeType(self) -> NODE_TYPE: ...
