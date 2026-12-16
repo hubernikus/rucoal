@@ -1,14 +1,14 @@
 //! Bindings of `rucoal::collision::contact_patch`: patches, their request and result, and
 //! the queries.
 
-use pyo3::exceptions::PyTypeError;
+use pyo3::exceptions::{PyMemoryError, PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
 use rucoal::collision::{
     CollisionGeometryRef, ComputeContactPatch, ContactPatch, ContactPatchRequest,
     ContactPatchResult, ContactPatchSolver, PatchDirection,
 };
-use rucoal::math::Transform3s;
+use rucoal::math::{Transform3s, Vec2s};
 
 use crate::collision::{Geometry, PyCollisionRequest, PyCollisionResult};
 use crate::math::{PyTransform3s, list3, vec3};
@@ -20,6 +20,31 @@ py_enum!(PyContactPatchDirection = PatchDirection, "ContactPatchDirection" {
     Inverted = "INVERTED",
 });
 
+/// Raises the error a C++ container raises where a Rust one would abort: `RuntimeError`
+/// for more than `isize::MAX` bytes, `MemoryError` if they cannot be allocated.
+fn check_alloc(bytes: Option<usize>) -> PyResult<()> {
+    match bytes.filter(|&b| isize::try_from(b).is_ok()) {
+        None => Err(PyRuntimeError::new_err(
+            "cannot allocate more than isize::MAX bytes",
+        )),
+        Some(b) => Vec::<u8>::new()
+            .try_reserve_exact(b)
+            .map_err(|_| PyMemoryError::new_err(())),
+    }
+}
+
+/// [`check_alloc`] of the most a query with `request` reserves: the patches of the result
+/// and the three support sets of the solver.
+fn check_request_alloc(request: &ContactPatchRequest) -> PyResult<()> {
+    let n = request.num_samples_curved_shapes();
+    let patches = n
+        .checked_mul(size_of::<Vec2s>())
+        .and_then(|b| b.checked_add(size_of::<ContactPatch>()))
+        .and_then(|b| b.checked_mul(request.max_num_patch));
+    let supports = n.checked_mul(6 * size_of::<Vec2s>());
+    check_alloc(patches.zip(supports).and_then(|(a, b)| a.checked_add(b)))
+}
+
 /// Python `ContactPatch`.
 #[pyclass(name = "ContactPatch", module = "rucoal", eq, from_py_object)]
 #[derive(Clone, PartialEq)]
@@ -29,8 +54,9 @@ pub(crate) struct PyContactPatch(ContactPatch);
 impl PyContactPatch {
     #[new]
     #[pyo3(signature = (preallocated_size = ContactPatch::DEFAULT_PREALLOCATED_SIZE))]
-    fn new(preallocated_size: usize) -> Self {
-        Self(ContactPatch::new(preallocated_size))
+    fn new(preallocated_size: usize) -> PyResult<Self> {
+        check_alloc(preallocated_size.checked_mul(size_of::<Vec2s>()))?;
+        Ok(Self(ContactPatch::new(preallocated_size)))
     }
 
     /// A copy of the frame.
@@ -178,10 +204,12 @@ pub(crate) struct PyContactPatchResult(ContactPatchResult);
 impl PyContactPatchResult {
     #[new]
     #[pyo3(signature = (request = None))]
-    fn new(request: Option<PyRef<'_, PyContactPatchRequest>>) -> Self {
-        Self(request.map_or_else(ContactPatchResult::default, |r| {
-            ContactPatchResult::new(&r.0)
-        }))
+    fn new(request: Option<PyRef<'_, PyContactPatchRequest>>) -> PyResult<Self> {
+        let Some(request) = request else {
+            return Ok(Self(ContactPatchResult::default()));
+        };
+        check_request_alloc(&request.0)?;
+        Ok(Self(ContactPatchResult::new(&request.0)))
     }
 
     #[pyo3(name = "numContactPatches")]
@@ -207,8 +235,10 @@ impl PyContactPatchResult {
         self.0.clear();
     }
 
-    fn set(&mut self, request: &Bound<'_, PyContactPatchRequest>) {
+    fn set(&mut self, request: &Bound<'_, PyContactPatchRequest>) -> PyResult<()> {
+        check_request_alloc(&request.borrow().0)?;
         self.0.set(&request.borrow().0);
+        Ok(())
     }
 
     fn check(&self, request: &Bound<'_, PyContactPatchRequest>) -> bool {
@@ -247,6 +277,7 @@ fn compute_contact_patch(args: &Bound<'_, PyTuple>) -> PyResult<()> {
     let collision_result = item(n - 3)?.cast_into::<PyCollisionResult>()?;
     let request = item(n - 2)?.cast_into::<PyContactPatchRequest>()?;
     let result = item(n - 1)?.cast_into::<PyContactPatchResult>()?;
+    check_request_alloc(&request.borrow().0)?;
     let (g1, g2) = (Geometry::new(&g1)?, Geometry::new(&g2)?);
     rucoal::collision::compute_contact_patch(
         CollisionGeometryRef::from(g1.geometry_ref()),
@@ -315,6 +346,7 @@ impl PyComputeContactPatch {
         request: &Bound<'_, PyContactPatchRequest>,
         result: &Bound<'_, PyContactPatchResult>,
     ) -> PyResult<()> {
+        check_request_alloc(&request.borrow().0)?;
         self.with_query(py, |query| {
             query.try_call(
                 &tf1.borrow().0,

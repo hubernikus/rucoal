@@ -314,3 +314,55 @@ def test_height_field(impl: ModuleType, kind: str, order: str, *, functor: bool)
             g1, tf1, g2, tf2 = g2, tf2, g1, tf1
         rows.append(run_patches(m, g1, tf1, g2, tf2, functor=functor))
     compare(*rows, point_tol(REF.CollisionRequest().gjk_tolerance), f"{kind} {order}")
+
+
+def box_collision(m: ModuleType) -> tuple[Obj, Obj]:
+    """Return a unit box and the collision result of it with itself."""
+    box, tf = m.Box(1.0, 1.0, 1.0), m.Transform3s()
+    cres = m.CollisionResult()
+    m.collide(box, tf, box, tf, m.CollisionRequest(), cres)
+    return box, cres
+
+
+OVERSIZED = {
+    "patch past the maximal size": (RuntimeError, lambda m: m.ContactPatch(2**62)),
+    "patch": (MemoryError, lambda m: m.ContactPatch(2**58)),
+    "patches past the maximal size": (
+        RuntimeError,
+        lambda m: m.ContactPatchResult(m.ContactPatchRequest(2**58)),
+    ),
+    "patches": (MemoryError, lambda m: m.ContactPatchResult(m.ContactPatchRequest(2**52))),
+    "samples": (MemoryError, lambda m: m.ContactPatchResult(m.ContactPatchRequest(1, 2**52))),
+    "set": (MemoryError, lambda m: m.ContactPatchResult().set(m.ContactPatchRequest(1, 2**52))),
+    "function": (
+        MemoryError,
+        lambda m: m.computeContactPatch(
+            box_collision(m)[0],
+            m.Transform3s(),
+            box_collision(m)[0],
+            m.Transform3s(),
+            box_collision(m)[1],
+            m.ContactPatchRequest(1, 2**52),
+            m.ContactPatchResult(),
+        ),
+    ),
+    "functor": (
+        MemoryError,
+        lambda m: m.ComputeContactPatch(box_collision(m)[0], box_collision(m)[0])(
+            m.Transform3s(),
+            m.Transform3s(),
+            box_collision(m)[1],
+            m.ContactPatchRequest(1, 2**52),
+            m.ContactPatchResult(),
+        ),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", OVERSIZED)
+def test_oversized_storage_raises(impl: ModuleType, case: str) -> None:
+    """Storage too large to allocate raises the exception coal's does instead of aborting."""
+    error, make = OVERSIZED[case]
+    for m in (REF, impl):
+        with pytest.raises(error):
+            make(m)
