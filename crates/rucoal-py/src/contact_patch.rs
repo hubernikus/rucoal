@@ -61,12 +61,12 @@ pub(crate) struct PyContactPatch {
 
 impl PyContactPatch {
     fn wrap(py: Python<'_>, patch: ContactPatch) -> PyResult<Self> {
-        let tf = Py::new(py, PyTransform3s(patch.tf))?;
+        let tf = Py::new(py, PyTransform3s::from(patch.tf))?;
         Ok(Self { patch, tf })
     }
 
-    fn synced(&mut self, py: Python<'_>) -> &mut ContactPatch {
-        self.patch.tf = self.tf.borrow(py).0;
+    fn synced(&mut self) -> &mut ContactPatch {
+        self.patch.tf = self.tf.get().get();
         &mut self.patch
     }
 
@@ -76,8 +76,8 @@ impl PyContactPatch {
         b: &Bound<'_, Self>,
         f: impl Fn(&ContactPatch, &ContactPatch) -> bool,
     ) -> bool {
-        a.borrow_mut().synced(a.py());
-        b.borrow_mut().synced(b.py());
+        a.borrow_mut().synced();
+        b.borrow_mut().synced();
         f(&a.borrow().patch, &b.borrow().patch)
     }
 }
@@ -98,9 +98,8 @@ impl PyContactPatch {
     }
 
     #[setter]
-    fn set_tf(&self, tf: &Bound<'_, PyTransform3s>) {
-        let value = tf.borrow().0;
-        self.tf.borrow_mut(tf.py()).0 = value;
+    fn set_tf(&self, tf: &PyTransform3s) {
+        self.tf.get().set(tf.get());
     }
 
     #[getter]
@@ -128,37 +127,33 @@ impl PyContactPatch {
     }
 
     #[pyo3(name = "getNormal")]
-    fn get_normal(&mut self, py: Python<'_>) -> [f64; 3] {
-        list3(&self.synced(py).get_normal())
+    fn get_normal(&mut self) -> [f64; 3] {
+        list3(&self.synced().get_normal())
     }
 
     #[pyo3(name = "addPoint")]
-    fn add_point(&mut self, py: Python<'_>, point_3d: [f64; 3]) {
-        self.synced(py).add_point(&vec3(point_3d));
+    fn add_point(&mut self, point_3d: [f64; 3]) {
+        self.synced().add_point(&vec3(point_3d));
     }
 
     #[pyo3(name = "getPoint")]
-    fn get_point(&mut self, py: Python<'_>, i: usize) -> PyResult<[f64; 3]> {
-        Ok(list3(&self.synced(py).get_point(i).map_err(py_error)?))
+    fn get_point(&mut self, i: usize) -> PyResult<[f64; 3]> {
+        Ok(list3(&self.synced().get_point(i).map_err(py_error)?))
     }
 
     #[pyo3(name = "getPointShape1")]
-    fn get_point_shape1(&mut self, py: Python<'_>, i: usize) -> PyResult<[f64; 3]> {
-        Ok(list3(
-            &self.synced(py).get_point_shape1(i).map_err(py_error)?,
-        ))
+    fn get_point_shape1(&mut self, i: usize) -> PyResult<[f64; 3]> {
+        Ok(list3(&self.synced().get_point_shape1(i).map_err(py_error)?))
     }
 
     #[pyo3(name = "getPointShape2")]
-    fn get_point_shape2(&mut self, py: Python<'_>, i: usize) -> PyResult<[f64; 3]> {
-        Ok(list3(
-            &self.synced(py).get_point_shape2(i).map_err(py_error)?,
-        ))
+    fn get_point_shape2(&mut self, i: usize) -> PyResult<[f64; 3]> {
+        Ok(list3(&self.synced().get_point_shape2(i).map_err(py_error)?))
     }
 
-    fn clear(&mut self, py: Python<'_>) {
+    fn clear(&mut self) {
         self.patch.clear();
-        self.tf.borrow_mut(py).0 = self.patch.tf;
+        self.tf.get().set(self.patch.tf);
     }
 
     #[pyo3(name = "isSame")]
@@ -296,7 +291,7 @@ impl PyContactPatchResult {
 fn compute_contact_patch(args: &Bound<'_, PyTuple>) -> PyResult<()> {
     let item = |i: usize| args.get_item(i);
     let tf = |obj: Bound<'_, PyAny>| -> PyResult<Transform3s> {
-        Ok(obj.cast::<PyTransform3s>()?.borrow().0)
+        Ok(obj.cast::<PyTransform3s>()?.get().get())
     };
     let (g1, tf1, g2, tf2) = match args.len() {
         5 => {
@@ -382,8 +377,8 @@ impl PyComputeContactPatch {
     fn __call__(
         &mut self,
         py: Python<'_>,
-        tf1: &Bound<'_, PyTransform3s>,
-        tf2: &Bound<'_, PyTransform3s>,
+        tf1: &PyTransform3s,
+        tf2: &PyTransform3s,
         collision_result: &Bound<'_, PyCollisionResult>,
         request: &Bound<'_, PyContactPatchRequest>,
         result: &Bound<'_, PyContactPatchResult>,
@@ -391,8 +386,8 @@ impl PyComputeContactPatch {
         check_request_alloc(&request.borrow().0)?;
         self.with_query(py, |query| {
             query.try_call(
-                &tf1.borrow().0,
-                &tf2.borrow().0,
+                &tf1.get(),
+                &tf2.get(),
                 &collision_result.borrow().0,
                 &request.borrow().0,
                 &mut result.borrow_mut().0,
