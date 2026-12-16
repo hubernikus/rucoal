@@ -1,14 +1,16 @@
 name: Media
-# Renders and checks the docs media when the code it draws or runs changes.
+# Renders the docs media and builds the site when the code or pages they use change.
 on:
   pull_request:
     paths:
       - .github/workflows/media.yaml
       - Makefile
       - crates/**
-      - docs/render/**
-      - docs/requirements.txt
+      - README.md
+      - docs/**
       - examples/**
+      - mkdocs.yml
+      - python/rucoal/*.pyi
 permissions: {}
 concurrency:
   group: media-${{ github.ref }}
@@ -31,7 +33,7 @@ jobs:
       - name: Load the dev image
         if: steps.image.outputs.cache-hit == 'true'
         run: docker load -i "$RUNNER_TEMP/rucoal-dev.tar"
-      - name: Render and check the media
+      - name: Render the media and build the site
         env:
           RUCOAL_SKIP_IMAGE_BUILD: ${{ steps.image.outputs.cache-hit == 'true' && '1' || '0' }}
-        run: ./dev.sh make media
+        run: ./dev.sh make docs
