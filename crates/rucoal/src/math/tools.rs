@@ -44,82 +44,154 @@ pub fn relative_transform(
     (r1.transpose() * r2, r1.transpose() * (t2 - t1))
 }
 
+/// Eigen decomposition of a symmetric 3x3 matrix: `(dout, vout)`.
+pub type Eigen3 = ([f64; 3], [Vec3s; 3]);
+
 /// Eigenvalues and eigenvectors of a symmetric 3x3 matrix by Jacobi rotations.
 ///
 /// Returns `(dout, vout)`: `vout[i]` is row `i` of the eigenvector matrix,
 /// whose columns are the eigenvectors of the values in `dout`.
 /// Returns `None` if the iterations do not converge.
 #[must_use]
-#[expect(clippy::many_single_char_names, reason = "classic Jacobi names")]
-pub fn eigen(m: &Matrix3s) -> Option<([f64; 3], [Vec3s; 3])> {
-    const N: usize = 3;
-    let mut r = *m;
-    let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    let mut b = [r[(0, 0)], r[(1, 1)], r[(2, 2)]];
-    let mut d = b;
-    let mut z = [0.0; 3];
+pub fn eigen(m: &Matrix3s) -> Option<Eigen3> {
+    let [e] = eigen_n([m]);
+    e
+}
+
+/// [`eigen`] of several matrices at once, each with exactly the result of [`eigen`].
+///
+/// The rotations of the matrices alternate, so the CPU overlaps their serial chains of
+/// divisions and square roots.
+#[must_use]
+pub fn eigen_n<const K: usize>(ms: [&Matrix3s; K]) -> [Option<Eigen3>; K] {
+    let mut js = ms.map(Jacobi::new);
     for i in 0..50 {
-        let mut sm = 0.0;
-        for ip in 0..N {
-            for iq in ip + 1..N {
-                sm += r[(ip, iq)].abs();
-            }
+        for j in &mut js {
+            j.check_convergence(i);
         }
-        if sm == 0.0 {
-            return Some((d, v.map(Vec3s::from)));
+        if js.iter().all(|j| j.converged) {
+            break;
         }
-        let tresh = if i < 3 { 0.2 * sm / 9.0 } else { 0.0 };
-        for ip in 0..N {
-            for iq in ip + 1..N {
-                let g = 100.0 * r[(ip, iq)].abs();
-                // Exact float comparisons test whether `g` is negligible at f64 precision.
-                #[expect(clippy::float_cmp, reason = "exact negligibility test")]
-                let negligible =
-                    i > 3 && d[ip].abs() + g == d[ip].abs() && d[iq].abs() + g == d[iq].abs();
-                if negligible {
-                    r[(ip, iq)] = 0.0;
-                } else if r[(ip, iq)].abs() > tresh {
-                    let mut h = d[iq] - d[ip];
-                    #[expect(clippy::float_cmp, reason = "exact negligibility test")]
-                    let t = if h.abs() + g == h.abs() {
-                        r[(ip, iq)] / h
-                    } else {
-                        let theta = 0.5 * h / r[(ip, iq)];
-                        let t = 1.0 / (theta.abs() + (1.0 + theta * theta).sqrt());
-                        if theta < 0.0 { -t } else { t }
-                    };
-                    let c = 1.0 / (1.0 + t * t).sqrt();
-                    let s = t * c;
-                    let tau = s / (1.0 + c);
-                    h = t * r[(ip, iq)];
-                    z[ip] -= h;
-                    z[iq] += h;
-                    d[ip] -= h;
-                    d[iq] += h;
-                    r[(ip, iq)] = 0.0;
-                    let rotate = |g: f64, h: f64| (g - s * (h + g * tau), h + s * (g - h * tau));
-                    for j in 0..ip {
-                        (r[(j, ip)], r[(j, iq)]) = rotate(r[(j, ip)], r[(j, iq)]);
-                    }
-                    for j in ip + 1..iq {
-                        (r[(ip, j)], r[(j, iq)]) = rotate(r[(ip, j)], r[(j, iq)]);
-                    }
-                    for j in iq + 1..N {
-                        (r[(ip, j)], r[(iq, j)]) = rotate(r[(ip, j)], r[(iq, j)]);
-                    }
-                    for row in &mut v {
-                        (row[ip], row[iq]) = rotate(row[ip], row[iq]);
-                    }
-                }
-            }
+        // Constant indices let each rotation unroll without bounds checks.
+        for j in &mut js {
+            j.rotate::<0, 1>(i);
         }
-        for ip in 0..N {
-            b[ip] += z[ip];
-            d[ip] = b[ip];
-            z[ip] = 0.0;
+        for j in &mut js {
+            j.rotate::<0, 2>(i);
+        }
+        for j in &mut js {
+            j.rotate::<1, 2>(i);
+        }
+        for j in &mut js {
+            j.end_sweep();
         }
     }
-    None
+    js.map(|j| j.converged.then(|| (j.d, j.v.map(Vec3s::from))))
+}
+
+/// State of the Jacobi iterations of one matrix in [`eigen_n`]: the matrix being
+/// diagonalised (upper triangle used), the eigenvector rows, the diagonal, its value at the
+/// start of the sweep and its update during the sweep.
+struct Jacobi {
+    r: [[f64; 3]; 3],
+    v: [[f64; 3]; 3],
+    d: [f64; 3],
+    b: [f64; 3],
+    z: [f64; 3],
+    tresh: f64,
+    converged: bool,
+}
+
+impl Jacobi {
+    fn new(m: &Matrix3s) -> Self {
+        let d = [m[(0, 0)], m[(1, 1)], m[(2, 2)]];
+        Self {
+            r: [
+                [m[(0, 0)], m[(0, 1)], m[(0, 2)]],
+                [m[(1, 0)], m[(1, 1)], m[(1, 2)]],
+                [m[(2, 0)], m[(2, 1)], m[(2, 2)]],
+            ],
+            v: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            d,
+            b: d,
+            z: [0.0; 3],
+            tresh: 0.0,
+            converged: false,
+        }
+    }
+
+    /// Stops once the off-diagonal part is zero, else sets the threshold of sweep `i`.
+    fn check_convergence(&mut self, i: usize) {
+        if self.converged {
+            return;
+        }
+        let r = &self.r;
+        let sm = r[0][1].abs() + r[0][2].abs() + r[1][2].abs();
+        if sm == 0.0 {
+            self.converged = true;
+        }
+        self.tresh = if i < 3 { 0.2 * sm / 9.0 } else { 0.0 };
+    }
+
+    /// Annihilates `r[IP][IQ]` in sweep `i` if it exceeds the threshold.
+    #[expect(clippy::many_single_char_names, reason = "classic Jacobi names")]
+    fn rotate<const IP: usize, const IQ: usize>(&mut self, i: usize) {
+        if self.converged {
+            return;
+        }
+        let (r, d) = (&mut self.r, &mut self.d);
+        let g = 100.0 * r[IP][IQ].abs();
+        // Exact float comparisons test whether `g` is negligible at f64 precision.
+        #[expect(clippy::float_cmp, reason = "exact negligibility test")]
+        let negligible = i > 3 && d[IP].abs() + g == d[IP].abs() && d[IQ].abs() + g == d[IQ].abs();
+        if negligible {
+            r[IP][IQ] = 0.0;
+        } else if r[IP][IQ].abs() > self.tresh {
+            let mut h = d[IQ] - d[IP];
+            #[expect(clippy::float_cmp, reason = "exact negligibility test")]
+            let t = if h.abs() + g == h.abs() {
+                r[IP][IQ] / h
+            } else {
+                let theta = 0.5 * h / r[IP][IQ];
+                let t = 1.0 / (theta.abs() + (1.0 + theta * theta).sqrt());
+                if theta < 0.0 { -t } else { t }
+            };
+            let c = 1.0 / (1.0 + t * t).sqrt();
+            let s = t * c;
+            let tau = s / (1.0 + c);
+            h = t * r[IP][IQ];
+            self.z[IP] -= h;
+            self.z[IQ] += h;
+            d[IP] -= h;
+            d[IQ] += h;
+            r[IP][IQ] = 0.0;
+            let rotate = |g: f64, h: f64| (g - s * (h + g * tau), h + s * (g - h * tau));
+            for row in &mut r[..IP] {
+                (row[IP], row[IQ]) = rotate(row[IP], row[IQ]);
+            }
+            for j in IP + 1..IQ {
+                (r[IP][j], r[j][IQ]) = rotate(r[IP][j], r[j][IQ]);
+            }
+            for j in IQ + 1..3 {
+                (r[IP][j], r[IQ][j]) = rotate(r[IP][j], r[IQ][j]);
+            }
+            for row in &mut self.v {
+                (row[IP], row[IQ]) = rotate(row[IP], row[IQ]);
+            }
+        }
+    }
+
+    /// Applies the updates of the sweep to the diagonal.
+    fn end_sweep(&mut self) {
+        if self.converged {
+            return;
+        }
+        for ip in 0..3 {
+            self.b[ip] += self.z[ip];
+            self.d[ip] = self.b[ip];
+            self.z[ip] = 0.0;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -179,5 +251,17 @@ mod tests {
             eigen(&Matrix3s::from_diagonal(&Vec3s::new(3.0, 1.0, 2.0))).expect("converges");
         assert_eq!(d, [3.0, 1.0, 2.0]);
         assert_eq!(rows, [Vec3s::x(), Vec3s::y(), Vec3s::z()]);
+    }
+
+    #[test]
+    fn eigen_n_equals_eigen_of_each_matrix() {
+        let ms = [
+            Matrix3s::new(4.0, 1.0, 0.5, 1.0, 3.0, -0.2, 0.5, -0.2, 1.0),
+            Matrix3s::from_diagonal(&Vec3s::new(3.0, 1.0, 2.0)),
+            Matrix3s::new(1.0, 1e-3, 2.0, 1e-3, 1.0, 0.0, 2.0, 0.0, 5.0),
+        ];
+        let together = eigen_n([&ms[0], &ms[1], &ms[2]]);
+        assert_eq!(together, ms.each_ref().map(eigen));
+        assert_eq!(eigen_n([&ms[1], &ms[0]]), [eigen(&ms[1]), eigen(&ms[0])]);
     }
 }

@@ -682,7 +682,10 @@ impl<BV: Bv> BvhModel<BV> {
             primitive_indices: &mut self.primitive_indices,
             num_bvs: &mut self.num_bvs,
         };
-        builder.recurse(0, 0, num_primitives);
+        let bv = builder
+            .fitter
+            .fit(&builder.primitive_indices[..num_primitives]);
+        builder.recurse(0, 0, num_primitives, bv);
         Ok(())
     }
 
@@ -784,11 +787,14 @@ struct Builder<'a, 'b, BV> {
 }
 
 impl<BV: Bv> Builder<'_, '_, BV> {
-    /// Fits node `bv_id` to its primitives, then splits them between two new children by
-    /// the side of the split plane their centres lie on, or in halves if all lie on one side.
-    fn recurse(&mut self, bv_id: usize, first_primitive: usize, num_primitives: usize) {
+    /// Stores `bv`, fitted to the primitives of node `bv_id`, then splits them between two
+    /// new children by the side of the split plane their centres lie on, or in halves if all
+    /// lie on one side.
+    ///
+    /// Both children are fitted before descending, together, which gives the same volumes
+    /// since a subtree only reorders its own primitives.
+    fn recurse(&mut self, bv_id: usize, first_primitive: usize, num_primitives: usize, bv: BV) {
         let ids = &mut self.primitive_indices[first_primitive..first_primitive + num_primitives];
-        let bv: BV = self.fitter.fit(ids);
         self.splitter.compute_rule(&bv, ids);
         let node = &mut self.bvs[bv_id];
         node.bv = bv;
@@ -819,8 +825,15 @@ impl<BV: Bv> Builder<'_, '_, BV> {
         if c1 == 0 || c1 == num_primitives {
             c1 = num_primitives / 2;
         }
-        self.recurse(first_child, first_primitive, c1);
-        self.recurse(first_child + 1, first_primitive + c1, num_primitives - c1);
+        let (left, right) = ids.split_at(c1);
+        let [bv1, bv2] = BV::fit_primitives_pair(&self.fitter, [left, right]);
+        self.recurse(first_child, first_primitive, c1, bv1);
+        self.recurse(
+            first_child + 1,
+            first_primitive + c1,
+            num_primitives - c1,
+            bv2,
+        );
     }
 }
 

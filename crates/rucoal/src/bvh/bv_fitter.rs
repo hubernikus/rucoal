@@ -11,7 +11,7 @@ use crate::bv::kios::Kios;
 use crate::bv::obb::Obb;
 use crate::bv::obbrss::Obbrss;
 use crate::bv::rss::Rss;
-use crate::math::tools::{eigen, generate_coordinate_system};
+use crate::math::tools::{eigen, eigen_n, generate_coordinate_system};
 use crate::math::{Matrix3s, Triangle, Vec3s};
 
 /// Ratio of the largest to a smaller box extent above which a sphere volume uses 3 or 5
@@ -61,6 +61,27 @@ pub fn axis_from_eigen(e: &[Vec3s; 3], s: &[f64; 3]) -> Matrix3s {
 pub fn principal_axes(m: &Matrix3s) -> Matrix3s {
     let (s, e) = eigen(m).unwrap_or_default();
     axis_from_eigen(&e, &s)
+}
+
+/// [`principal_axes`] of the covariances of several point sets, decomposed together.
+fn covariance_axes<const K: usize>(points: [Points<'_>; K]) -> [Matrix3s; K] {
+    let ms = points.map(|p| get_covariance(p.ps, p.ps2, p.ts, p.indices));
+    eigen_n(ms.each_ref()).map(|e| {
+        let (s, e) = e.unwrap_or_default();
+        axis_from_eigen(&e, &s)
+    })
+}
+
+/// Volumes around two primitive sets of `fitter`, fitted with `with_axes` to the principal
+/// axes of each, which are computed together.
+fn fit_pair<BV>(
+    fitter: &BvFitter<'_>,
+    primitive_indices: [&[usize]; 2],
+    with_axes: fn(Points<'_>, Matrix3s) -> BV,
+) -> [BV; 2] {
+    let points = primitive_indices.map(|ids| fitter.points(ids));
+    let [a0, a1] = covariance_axes(points);
+    [with_axes(points[0], a0), with_axes(points[1], a1)]
 }
 
 /// Points of a fit: vertices, optional previous vertices, optional triangles and optional
@@ -121,7 +142,10 @@ impl<'a> BvFitter<'a> {
         BV::fit_primitives(self, primitive_indices)
     }
 
-    fn points(&self, indices: &'a [usize]) -> Points<'a> {
+    fn points<'b>(&self, indices: &'b [usize]) -> Points<'b>
+    where
+        'a: 'b,
+    {
         Points {
             ps: self.vertices,
             ps2: self.prev_vertices,
@@ -166,6 +190,12 @@ pub trait Fit: Sized {
     /// Volume around the primitives `primitive_indices` of `fitter`.
     #[must_use]
     fn fit_primitives(fitter: &BvFitter<'_>, primitive_indices: &[usize]) -> Self;
+
+    /// Volumes around two primitive sets of `fitter`, each as [`Fit::fit_primitives`].
+    #[must_use]
+    fn fit_primitives_pair(fitter: &BvFitter<'_>, primitive_indices: [&[usize]; 2]) -> [Self; 2] {
+        primitive_indices.map(|ids| Self::fit_primitives(fitter, ids))
+    }
 }
 
 impl Fit for Aabb {
@@ -262,7 +292,10 @@ fn obb_fit3(ps: &[Vec3s]) -> Obb {
 }
 
 fn obb_fit_points(points: Points<'_>) -> Obb {
-    let axes = points.covariance_axes();
+    obb_with_axes(points, points.covariance_axes())
+}
+
+fn obb_with_axes(points: Points<'_>, axes: Matrix3s) -> Obb {
     let (to, extent) = points.extent_and_center(&axes);
     Obb { axes, to, extent }
 }
@@ -280,6 +313,10 @@ impl Fit for Obb {
 
     fn fit_primitives(fitter: &BvFitter<'_>, primitive_indices: &[usize]) -> Self {
         obb_fit_points(fitter.points(primitive_indices))
+    }
+
+    fn fit_primitives_pair(fitter: &BvFitter<'_>, primitive_indices: [&[usize]; 2]) -> [Self; 2] {
+        fit_pair(fitter, primitive_indices, obb_with_axes)
     }
 }
 
@@ -332,6 +369,17 @@ impl Fit for Rss {
         let points = fitter.points(primitive_indices);
         rss_with_axes(points, points.covariance_axes())
     }
+
+    fn fit_primitives_pair(fitter: &BvFitter<'_>, primitive_indices: [&[usize]; 2]) -> [Self; 2] {
+        fit_pair(fitter, primitive_indices, rss_with_axes)
+    }
+}
+
+fn obbrss_with_axes(points: Points<'_>, axes: Matrix3s) -> Obbrss {
+    Obbrss {
+        obb: obb_with_axes(points, axes),
+        rss: rss_with_axes(points, axes),
+    }
 }
 
 impl Fit for Obbrss {
@@ -350,12 +398,11 @@ impl Fit for Obbrss {
 
     fn fit_primitives(fitter: &BvFitter<'_>, primitive_indices: &[usize]) -> Self {
         let points = fitter.points(primitive_indices);
-        let axes = points.covariance_axes();
-        let (to, extent) = points.extent_and_center(&axes);
-        Self {
-            obb: Obb { axes, to, extent },
-            rss: rss_with_axes(points, axes),
-        }
+        obbrss_with_axes(points, points.covariance_axes())
+    }
+
+    fn fit_primitives_pair(fitter: &BvFitter<'_>, primitive_indices: [&[usize]; 2]) -> [Self; 2] {
+        fit_pair(fitter, primitive_indices, obbrss_with_axes)
     }
 }
 
@@ -420,7 +467,10 @@ fn kios_fit3(ps: &[Vec3s]) -> Kios {
 
 /// Box along the principal axes, then 1, 3 or 5 spheres depending on its elongation.
 fn kios_fit_points(points: Points<'_>) -> Kios {
-    let axes = points.covariance_axes();
+    kios_with_axes(points, points.covariance_axes())
+}
+
+fn kios_with_axes(points: Points<'_>, axes: Matrix3s) -> Kios {
     let (center, extent) = points.extent_and_center(&axes);
     let mut bv = Kios {
         obb: Obb {
@@ -482,6 +532,10 @@ impl Fit for Kios {
 
     fn fit_primitives(fitter: &BvFitter<'_>, primitive_indices: &[usize]) -> Self {
         kios_fit_points(fitter.points(primitive_indices))
+    }
+
+    fn fit_primitives_pair(fitter: &BvFitter<'_>, primitive_indices: [&[usize]; 2]) -> [Self; 2] {
+        fit_pair(fitter, primitive_indices, kios_with_axes)
     }
 }
 
@@ -566,5 +620,33 @@ mod tests {
         assert_eq!(fitter.fit::<Kdop<16>>(&ids), Kdop::<16>::fit(&ps));
         let obbrss = fitter.fit::<Obbrss>(&ids);
         assert_eq!((obbrss.obb, obbrss.rss), (Obb::fit(&ps), Rss::fit(&ps)));
+    }
+
+    fn check_pair_fit<BV: Fit + PartialEq + std::fmt::Debug>(
+        fitter: &BvFitter<'_>,
+        pair: [&[usize]; 2],
+    ) {
+        assert_eq!(
+            BV::fit_primitives_pair(fitter, pair),
+            pair.map(|ids| fitter.fit::<BV>(ids))
+        );
+    }
+
+    #[test]
+    fn pair_fit_equals_separate_fits() {
+        let ps = cloud();
+        let fitter = BvFitter {
+            vertices: &ps,
+            prev_vertices: None,
+            tri_indices: None,
+            model_type: BvhModelType::PointCloud,
+        };
+        let ids: Vec<usize> = (0..ps.len()).collect();
+        let pair = [&ids[..3], &ids[3..]];
+        check_pair_fit::<Obb>(&fitter, pair);
+        check_pair_fit::<Rss>(&fitter, pair);
+        check_pair_fit::<Obbrss>(&fitter, pair);
+        check_pair_fit::<Kios>(&fitter, pair);
+        check_pair_fit::<Aabb>(&fitter, pair);
     }
 }

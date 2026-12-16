@@ -131,7 +131,7 @@ pub fn get_covariance(
 #[expect(clippy::similar_names, reason = "min/max pairs per axis")]
 #[expect(
     clippy::too_many_lines,
-    reason = "one pass per growth step, as the reference"
+    reason = "the scan, growth and corner passes share the projected points"
 )]
 pub fn get_radius_and_origin_and_rectangle_size(
     ps: &[Vec3s],
@@ -147,7 +147,11 @@ pub fn get_radius_and_origin_and_rectangle_size(
             axes.column(2).dot(v),
         ]
     };
-    let mut pts: Vec<[f64; 3]> = Vec::new();
+    let mut pts: Vec<[f64; 3]> = Vec::with_capacity(
+        (if ps2.is_some() { 2 } else { 1 })
+            * (if ts.is_some() { 3 } else { 1 })
+            * primitive_count(ps, ts, indices),
+    );
     if let Some(ts) = ts {
         for i in primitive_ids(indices, ts.len()) {
             let t = &ts[i];
@@ -175,14 +179,26 @@ pub fn get_radius_and_origin_and_rectangle_size(
     }
     let half_chord = |radsqr: f64, dz: f64| (radsqr - dz * dz).max(0.0).sqrt();
 
+    // The independent scans per axis share one pass over the points, as do the two growths.
     let mut minz = pts[0][2];
     let mut maxz = minz;
-    for p in &pts[1..] {
+    let (mut minindex, mut maxindex) = ([0; 2], [0; 2]);
+    let (mut mintmp, mut maxtmp) = ([pts[0][0], pts[0][1]], [pts[0][0], pts[0][1]]);
+    for (i, p) in pts.iter().enumerate().skip(1) {
         let z = p[2];
         if z < minz {
             minz = z;
         } else if z > maxz {
             maxz = z;
+        }
+        for k in 0..2 {
+            if p[k] < mintmp[k] {
+                minindex[k] = i;
+                mintmp[k] = p[k];
+            } else if p[k] > maxtmp[k] {
+                maxindex[k] = i;
+                maxtmp[k] = p[k];
+            }
         }
     }
     let r = 0.5 * (maxz - minz);
@@ -194,38 +210,30 @@ pub fn get_radius_and_origin_and_rectangle_size(
     let cz = 0.5 * (maxz + minz);
 
     // Initial extents along an axis from its extreme points, then grown.
-    let grow_axis = |k: usize| {
-        let (mut minindex, mut maxindex) = (0, 0);
-        let mut mintmp = pts[0][k];
-        let mut maxtmp = mintmp;
-        for (i, p) in pts.iter().enumerate().skip(1) {
-            if p[k] < mintmp {
-                minindex = i;
-                mintmp = p[k];
-            } else if p[k] > maxtmp {
-                maxindex = i;
-                maxtmp = p[k];
-            }
-        }
-        let mut lo = pts[minindex][k] + half_chord(radsqr, pts[minindex][2] - cz);
-        let mut hi = pts[maxindex][k] - half_chord(radsqr, pts[maxindex][2] - cz);
-        for p in &pts {
-            if p[k] < lo {
+    let mut lo = [0.0; 2];
+    let mut hi = [0.0; 2];
+    for k in 0..2 {
+        let (pmin, pmax) = (&pts[minindex[k]], &pts[maxindex[k]]);
+        lo[k] = pmin[k] + half_chord(radsqr, pmin[2] - cz);
+        hi[k] = pmax[k] - half_chord(radsqr, pmax[2] - cz);
+    }
+    for p in &pts {
+        for k in 0..2 {
+            if p[k] < lo[k] {
                 let x = p[k] + half_chord(radsqr, p[2] - cz);
-                if x < lo {
-                    lo = x;
+                if x < lo[k] {
+                    lo[k] = x;
                 }
-            } else if p[k] > hi {
+            } else if p[k] > hi[k] {
                 let x = p[k] - half_chord(radsqr, p[2] - cz);
-                if x > hi {
-                    hi = x;
+                if x > hi[k] {
+                    hi[k] = x;
                 }
             }
         }
-        (lo, hi)
-    };
-    let (mut minx, mut maxx) = grow_axis(0);
-    let (mut miny, mut maxy) = grow_axis(1);
+    }
+    let [mut minx, mut miny] = lo;
+    let [mut maxx, mut maxy] = hi;
 
     // Points beyond a corner: grow both sides along the diagonal.
     let a = 0.5f64.sqrt();
