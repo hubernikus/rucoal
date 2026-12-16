@@ -709,13 +709,16 @@ pub(crate) struct Borrowed<'py> {
 impl<'py> Borrowed<'py> {
     pub(crate) fn new(obj: &Bound<'py, PyAny>) -> PyResult<Self> {
         let geometry = Geometry::new(obj)?;
-        let aabb_local = match &geometry {
-            Geometry::Bvh(m) => m.0.base().aabb_local,
-            _ => obj.cast::<PyCollisionGeometry>()?.borrow().0.aabb_local,
+        let base = obj.cast::<PyCollisionGeometry>().map(Bound::borrow);
+        let (aabb_local, uncertain) = if let Geometry::Bvh(m) = &geometry {
+            (
+                m.0.base().aabb_local,
+                base.is_ok_and(|g| g.0.is_uncertain()),
+            )
+        } else {
+            let g = base?;
+            (g.0.aabb_local, g.0.is_uncertain())
         };
-        let uncertain = obj
-            .cast::<PyCollisionGeometry>()
-            .is_ok_and(|g| g.borrow().0.is_uncertain());
         Ok(Self {
             geometry,
             aabb_local,
