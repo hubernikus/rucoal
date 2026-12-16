@@ -1,6 +1,9 @@
 # Run inside the dev container: ./dev.sh make <target>
 # PYTHON=0 skips building and checking the Python bindings.
 PYTHON ?= 1
+# pipefail so `make bench` fails when the Rust bench fails under tee.
+SHELL := /bin/bash
+.SHELLFLAGS := -o pipefail -c
 # BENCH_CPU=<n> pins the benchmarks to one core, e.g. a performance core of a hybrid CPU.
 BENCH_CPU ?=
 PIN := $(if $(BENCH_CPU),taskset -c $(BENCH_CPU),)
