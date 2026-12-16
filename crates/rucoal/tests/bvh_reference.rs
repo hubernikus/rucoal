@@ -1,8 +1,21 @@
 //! BVH models against reference values from the C++ library.
 //!
-//! `data/gen_bvh_reference.cpp` writes the meshes and, per case, one row of
-//! `data/bvh_reference.rs` in the layout listed above each table there. Hierarchies are
-//! compared node by node: tree links and primitive order exactly, volumes to `TOL`.
+//! `data/bvh_reference.rs` was generated once from the reference library 3.0.3; do not edit it.
+//! It holds the meshes and one row per case, matrices row-major:
+//!
+//! - `MESHES`: number of vertices and triangles, vertices, triangles, replaced vertices,
+//!   updated vertices.
+//! - `HIERARCHIES`: mesh, bv (AABB, OBB, RSS, kIOS, OBBRSS, KDOP16, KDOP18, KDOP24), split
+//!   (mean, median, center), stage, number of nodes, per node first child, first primitive,
+//!   number of primitives and bounding volume, number of primitives, primitive indices.
+//!   Stages: 0 built, 1 parent relative, 2 and 3 replaced and refitted bottom-up and
+//!   top-down, 4 updated and refitted bottom-up, 5 updated and rebuilt.
+//! - `MASS`: mesh, local AABB, its center and radius, volume, COM, inertia, inertia at COM.
+//! - `EXTRACT`: mesh, pose rotation and translation, AABB, found, then if found number of
+//!   vertices and triangles, vertices, triangles, number of nodes.
+//!
+//! Volumes are flat as `Flat` writes them. Hierarchies are compared node by node: tree
+//! links and primitive order exactly, volumes to `TOL`.
 
 use rucoal::bv::aabb::Aabb;
 use rucoal::bv::kdop::Kdop;
@@ -22,7 +35,9 @@ mod data;
 
 const TOL: f64 = 1e-12;
 
-/// Flat values of a bounding volume in the generator's layout.
+/// Flat values of a bounding volume in the data's layout: AABB min, max; OBB axes, center,
+/// extents; RSS axes, center, two lengths, radius; OBBRSS both; kIOS number of spheres,
+/// the used spheres (center, radius), OBB; k-DOP its distances.
 trait Flat {
     fn flat(&self, out: &mut Vec<f64>);
 }
@@ -136,7 +151,7 @@ fn build<BV: Bv>(mesh: &Mesh, split: SplitMethodType) -> BvhModel<BV> {
     m
 }
 
-/// Flat nodes and primitive order in the generator's layout.
+/// Flat nodes and primitive order in the data's layout.
 #[expect(clippy::cast_precision_loss, reason = "small counts and indices")]
 fn nodes<BV: Bv + Flat>(m: &BvhModel<BV>) -> Vec<f64> {
     let mut out = vec![m.get_num_bvs() as f64];
