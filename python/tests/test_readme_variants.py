@@ -117,3 +117,12 @@ def test_rejects_bang_comment_end_in_hidden_block() -> None:
     """`--!>` also ends an HTML comment, so it would show the rest of a hidden block."""
     with pytest.raises(ValueError, match="--!>"):
         readme_variants.variant("<!-- rust-only\na --!> b\n/rust-only -->\n", set())
+
+
+@pytest.mark.parametrize(
+    "text", ["    <!-- rust-only\na\n/rust-only -->\n", "<!-- rust-only\na\n /rust-only -->\n"]
+)
+def test_rejects_indented_hidden_markers(text: str) -> None:
+    """An indented hidden marker could render as code on GitHub and show its block."""
+    with pytest.raises(ValueError, match="marker"):
+        readme_variants.variant(text, set())

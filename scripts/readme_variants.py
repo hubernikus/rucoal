@@ -39,15 +39,15 @@ def _fence(stripped: str, fence: str) -> str:
     return opening[1] if opening else ""
 
 
-def _open_tag(
-    stripped: str, number: int, open_tag: tuple[str, bool] | None
-) -> tuple[str, bool] | None:
-    """Return the (tag, hidden) block open after the marker line `stripped`; raise if broken."""
-    line = MARKER_LINE.fullmatch(stripped)
-    start, slash, tag, end = line.groups(default="") if line else ("", "", "", "")
+def _open_tag(line: str, number: int, open_tag: tuple[str, bool] | None) -> tuple[str, bool] | None:
+    """Return the (tag, hidden) block open after the marker line `line`; raise if broken."""
+    stripped = line.strip()
+    marker = MARKER_LINE.fullmatch(stripped)
+    start, slash, tag, end = marker.groups(default="") if marker else ("", "", "", "")
     closing, hidden = slash == "/", bool(start) != bool(end)
     # A hidden marker opens with `<!--` or closes with `/<tag> -->`; hidden everywhere is useless.
-    broken = hidden and (bool(start) == closing or tag == "repo-only")
+    # Indented, GitHub may take the opening line for code and show the block.
+    broken = hidden and (bool(start) == closing or tag == "repo-only" or line[0].isspace())
     if tag not in TAGS or not (start or end) or broken:
         msg = f"README.md:{number}: unknown or inline marker {stripped}"
         raise ValueError(msg)
@@ -69,7 +69,7 @@ def variant(text: str, drop: set[str]) -> str:
         fence = _fence(stripped, fence)
         prose = not in_code and not fence
         if prose and MARKER.search(line):
-            open_tag = _open_tag(stripped, number, open_tag)
+            open_tag = _open_tag(line, number, open_tag)
             removed = True
         elif open_tag and open_tag[1] and COMMENT_END.search(line):
             msg = f"README.md:{number}: `-->` or `--!>` inside a block hidden on GitHub"
