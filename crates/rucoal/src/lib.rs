@@ -1,4 +1,4 @@
-//! Collision detection and distance computation library.
+//! RUst COllision Avoidance Library (RUCOAL): collision detection and distance computation.
 //!
 //! All lengths are in metres.
 

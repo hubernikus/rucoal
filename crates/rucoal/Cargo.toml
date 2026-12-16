@@ -1,6 +1,6 @@
 [package]
 name = "rucoal"
-description = "Collision detection and distance computation library"
+description = "RUst COllision Avoidance Library (RUCOAL): collision detection and distance computation"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
