@@ -59,7 +59,7 @@ ignore = [
 ]
 
 [tool.ty.src]
-include = ["python"]
+include = ["python", "bench"]
 
 [tool.ty.terminal]
 error-on-warning = true

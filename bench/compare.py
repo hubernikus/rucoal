@@ -19,7 +19,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-import coal
+import coal  # ty: ignore[import-not-found] -- cmeel installs the reference module via a .pth path ty does not follow
 import numpy as np
 
 import rucoal
