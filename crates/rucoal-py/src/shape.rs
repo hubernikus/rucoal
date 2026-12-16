@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use pyo3::PyClass;
-use pyo3::exceptions::PyIndexError;
+use pyo3::exceptions::{PyIndexError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
-use rucoal::collision::{NodeType, ObjectType};
+use rucoal::collision::{CollisionGeometry, NodeType, ObjectType};
 use rucoal::math::{Triangle, Vec3s};
 use rucoal::shape::convex::Convex;
 use rucoal::shape::geometric_shapes_utility::MassProperties;
@@ -14,8 +14,10 @@ use rucoal::shape::{
     Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Halfspace, Plane, Shape, Sphere, TriangleP,
 };
 
+use crate::bv::PyAabb;
+use crate::collision::Geometry;
 use crate::math::{PyTriangle, list3, rows3, vec3};
-use crate::{Reduced, copy_arg, deprecated, from_state, no_overload, reduce, value_error};
+use crate::{Reduced, copy_arg, deprecated, from_state, no_overload, py_error, reduce};
 
 py_enum!(PyObjectType = ObjectType, "OBJECT_TYPE" {
     Unknown = "OT_UNKNOWN",
@@ -51,8 +53,103 @@ py_enum!(PyNodeType = NodeType, "NODE_TYPE" {
 });
 
 /// Python `CollisionGeometry`, base of every geometry class; not constructible.
+///
+/// Meshes keep their local box in their model, so `BVHModelBase` overrides the box attributes.
 #[pyclass(name = "CollisionGeometry", module = "rucoal", subclass)]
-pub(crate) struct PyCollisionGeometry;
+#[derive(Default)]
+pub(crate) struct PyCollisionGeometry(pub(crate) CollisionGeometry);
+
+#[pymethods]
+impl PyCollisionGeometry {
+    #[pyo3(name = "computeLocalAABB")]
+    fn compute_local_aabb(slf: &Bound<'_, Self>) -> PyResult<()> {
+        // The shape borrow covers the whole object, so update a copy.
+        let mut data = slf.borrow().0;
+        let geometry = Geometry::new(slf.as_any())?;
+        let shape = geometry
+            .shape_ref()
+            .ok_or_else(|| PyTypeError::new_err("computeLocalAABB needs a shape"))?;
+        data.compute_local_aabb(shape).map_err(py_error)?;
+        drop(geometry);
+        slf.borrow_mut().0 = data;
+        Ok(())
+    }
+
+    #[getter]
+    fn aabb_local(&self) -> PyAabb {
+        PyAabb(self.0.aabb_local)
+    }
+
+    #[setter]
+    fn set_aabb_local(&mut self, aabb: &Bound<'_, PyAabb>) {
+        self.0.aabb_local = aabb.borrow().0;
+    }
+
+    #[getter]
+    fn aabb_center(&self) -> [f64; 3] {
+        list3(&self.0.aabb_center)
+    }
+
+    #[setter]
+    fn set_aabb_center(&mut self, c: [f64; 3]) {
+        self.0.aabb_center = vec3(c);
+    }
+
+    #[getter]
+    fn aabb_radius(&self) -> f64 {
+        self.0.aabb_radius
+    }
+
+    #[setter]
+    fn set_aabb_radius(&mut self, r: f64) {
+        self.0.aabb_radius = r;
+    }
+
+    #[getter]
+    fn cost_density(&self) -> f64 {
+        self.0.cost_density
+    }
+
+    #[setter]
+    fn set_cost_density(&mut self, v: f64) {
+        self.0.cost_density = v;
+    }
+
+    #[getter]
+    fn threshold_occupied(&self) -> f64 {
+        self.0.threshold_occupied
+    }
+
+    #[setter]
+    fn set_threshold_occupied(&mut self, v: f64) {
+        self.0.threshold_occupied = v;
+    }
+
+    #[getter]
+    fn threshold_free(&self) -> f64 {
+        self.0.threshold_free
+    }
+
+    #[setter]
+    fn set_threshold_free(&mut self, v: f64) {
+        self.0.threshold_free = v;
+    }
+
+    #[pyo3(name = "isOccupied")]
+    fn is_occupied(&self) -> bool {
+        self.0.is_occupied()
+    }
+
+    #[pyo3(name = "isFree")]
+    fn is_free(&self) -> bool {
+        self.0.is_free()
+    }
+
+    #[pyo3(name = "isUncertain")]
+    fn is_uncertain(&self) -> bool {
+        self.0.is_uncertain()
+    }
+}
 
 /// Python `ShapeBase`, base of every shape class; not constructible.
 #[pyclass(name = "ShapeBase", module = "rucoal", extends = PyCollisionGeometry, subclass)]
@@ -60,7 +157,7 @@ pub(crate) struct PyShapeBase;
 
 /// Initializer of a shape class with its `ShapeBase` and `CollisionGeometry` bases.
 pub(crate) fn shape_init<T: PyClass<BaseType = PyShapeBase>>(shape: T) -> PyClassInitializer<T> {
-    PyClassInitializer::from(PyCollisionGeometry)
+    PyClassInitializer::from(PyCollisionGeometry::default())
         .add_subclass(PyShapeBase)
         .add_subclass(shape)
 }
@@ -93,7 +190,7 @@ macro_rules! shape_class {
 
             #[pyo3(name = "setSweptSphereRadius")]
             fn set_swept_sphere_radius(&mut self, radius: f64) -> PyResult<()> {
-                self.0.base.set_swept_sphere_radius(radius).map_err(value_error)
+                self.0.base.set_swept_sphere_radius(radius).map_err(py_error)
             }
 
             #[pyo3(name = "getNodeType")]
@@ -452,7 +549,7 @@ impl PyConvexBase {
         qhullCommand: Option<&str>,
     ) -> PyResult<Py<PyAny>> {
         let points: Vec<Vec3s> = points.into_iter().map(vec3).collect();
-        let hull = ConvexBase::convex_hull(&points, keepTri, qhullCommand).map_err(value_error)?;
+        let hull = ConvexBase::convex_hull(&points, keepTri, qhullCommand).map_err(py_error)?;
         let init = shape_init(Self(hull));
         Ok(if keepTri {
             Bound::new(py, init.add_subclass(PyConvex))?
@@ -487,7 +584,7 @@ impl PyConvexBase {
             .base
             .base
             .set_swept_sphere_radius(radius)
-            .map_err(value_error)
+            .map_err(py_error)
     }
 
     #[pyo3(name = "getNodeType")]
@@ -547,7 +644,7 @@ impl PyConvex {
                     Arc::new(points.into_iter().map(vec3).collect()),
                     Arc::new(triangles),
                 )
-                .map_err(value_error)?
+                .map_err(py_error)?
             }
             _ => return Err(no_overload("Convex", args)),
         };

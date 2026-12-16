@@ -28,6 +28,31 @@ pub type SupportFuncGuess = Vector2<i32>;
 /// Eigen's `NumTraits<double>::dummy_precision()`, the default fuzzy tolerance.
 pub const DUMMY_PRECISION: f64 = 1e-12;
 
+/// `m * v` rounded as the reference's fixed-size product: rows 0 and 1 add their terms
+/// in order, row 2 adds its last two terms first.
+///
+/// This holds for a stored `m`. A transposed factor, as in `m.transpose() * v`, adds every
+/// row in order, as plain `*` does, so it must not go through this function.
+#[must_use]
+pub fn mat3_mul_vec(m: &Matrix3s, v: &Vec3s) -> Vec3s {
+    let term = |i: usize, k: usize| m[(i, k)] * v[k];
+    Vec3s::new(
+        term(0, 0) + term(0, 1) + term(0, 2),
+        term(1, 0) + term(1, 1) + term(1, 2),
+        term(2, 0) + (term(2, 1) + term(2, 2)),
+    )
+}
+
+/// `a * b` rounded as [`mat3_mul_vec`], column by column.
+#[must_use]
+pub fn mat3_mul(a: &Matrix3s, b: &Matrix3s) -> Matrix3s {
+    let mut out = Matrix3s::zeros();
+    for j in 0..3 {
+        out.set_column(j, &mat3_mul_vec(a, &b.column(j).into_owned()));
+    }
+    out
+}
+
 /// Initial guess of GJK.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -176,6 +201,17 @@ impl IndexMut<usize> for Quadrilateral {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn row_two_adds_its_last_terms_first() {
+        // (1 + 1e16) - 1e16 rounds to 0; 1 + (1e16 - 1e16) is 1.
+        let m = Matrix3s::repeat(1.0);
+        let v = Vec3s::new(1.0, 1e16, -1e16);
+        assert_eq!(mat3_mul_vec(&m, &v), Vec3s::new(0.0, 0.0, 1.0));
+        let b = Matrix3s::from_columns(&[v, v, v]);
+        let want = Matrix3s::from_fn(|i, _| if i == 2 { 1.0 } else { 0.0 });
+        assert_eq!(mat3_mul(&m, &b), want);
+    }
 
     #[test]
     fn default_triangle_is_invalid() {

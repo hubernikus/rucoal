@@ -4,7 +4,7 @@
 //! Classes and methods keep the reference Python API names for API compatibility.
 
 use pyo3::PyClass;
-use pyo3::exceptions::{PyDeprecationWarning, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyDeprecationWarning, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyTuple, PyType};
 use serde::Serialize;
@@ -71,13 +71,13 @@ fn copy_arg<T: PyClass + Clone>(args: &Bound<'_, PyTuple>) -> PyResult<Option<T>
         .map(|b| b.borrow().clone()))
 }
 
-/// Converts a rucoal error into a Python `ValueError`.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "used as map_err(value_error)"
-)]
-fn value_error(e: rucoal::Error) -> PyErr {
-    PyValueError::new_err(e.to_string())
+/// Converts a rucoal error into the matching Python exception.
+#[expect(clippy::needless_pass_by_value, reason = "used as map_err(py_error)")]
+fn py_error(e: rucoal::Error) -> PyErr {
+    match e {
+        rucoal::Error::Runtime(_) => PyRuntimeError::new_err(e.to_string()),
+        _ => PyValueError::new_err(e.to_string()),
+    }
 }
 
 /// Emits a `DeprecationWarning` for deprecated attributes.

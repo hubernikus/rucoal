@@ -18,7 +18,7 @@ pub(crate) fn list3(v: &Vec3s) -> [f64; 3] {
 }
 
 /// 3x3 matrix from nested rows.
-fn mat3(rows: [[f64; 3]; 3]) -> Matrix3s {
+pub(crate) fn mat3(rows: [[f64; 3]; 3]) -> Matrix3s {
     Matrix3s::from_fn(|i, j| rows[i][j])
 }
 

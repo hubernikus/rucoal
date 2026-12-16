@@ -1,6 +1,6 @@
 //! Minkowski difference of two shapes, expressed in the frame of the first shape.
 
-use crate::math::{DUMMY_PRECISION, Matrix3s, SupportFuncGuess, Transform3s, Vec3s};
+use crate::math::{DUMMY_PRECISION, Matrix3s, SupportFuncGuess, Transform3s, Vec3s, mat3_mul_vec};
 use crate::narrowphase::support_functions::{
     ShapeRef, ShapeSupportData, SupportOptions, convex_support_linear, convex_support_log,
     get_shape_support,
@@ -137,7 +137,7 @@ impl<'a> MinkowskiDiff<'a> {
             hint,
             options,
         );
-        self.or1 * s + self.ot1
+        mat3_mul_vec(&self.or1, &s) + self.ot1
     }
 
     /// Supports of shape0 along `dir` and of shape1 along `-dir`, both in the frame
@@ -160,7 +160,7 @@ impl<'a> MinkowskiDiff<'a> {
             support(1, &-dir, &mut hint[1], d1)
         } else {
             let s = support(1, &(-self.or1.transpose() * dir), &mut hint[1], d1);
-            self.or1 * s + self.ot1
+            mat3_mul_vec(&self.or1, &s) + self.ot1
         };
         (s0, s1)
     }

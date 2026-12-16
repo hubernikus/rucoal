@@ -1,9 +1,8 @@
 //! Requests, results and contacts of collision and distance queries.
-//!
-//! The `o1`/`o2` geometry pointers are left out until `CollisionGeometry` is ported.
 
 use std::ops::{BitAnd, BitOr, BitXor, Not};
 
+use super::collision_object::GeometryId;
 use crate::Error;
 use crate::math::{
     DUMMY_PRECISION, GjkConvergenceCriterion, GjkConvergenceCriterionType, GjkInitialGuess,
@@ -44,6 +43,12 @@ impl CpuTimes {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Contact {
+    /// First geometry, set by the collision query; not serialized.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub o1: Option<GeometryId>,
+    /// Second geometry, set by the collision query; not serialized.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub o2: Option<GeometryId>,
     /// Primitive index in the first object, or [`NONE`].
     pub b1: i32,
     /// Primitive index in the second object, or [`NONE`].
@@ -69,6 +74,8 @@ impl Contact {
     #[must_use]
     pub fn with_indices(b1: i32, b2: i32) -> Self {
         Self {
+            o1: None,
+            o2: None,
             b1,
             b2,
             normal: nan_vec(),
@@ -82,6 +89,8 @@ impl Contact {
     #[must_use]
     pub fn new(b1: i32, b2: i32, pos: Vec3s, normal: Vec3s, depth: f64) -> Self {
         Self {
+            o1: None,
+            o2: None,
             b1,
             b2,
             normal,
@@ -95,6 +104,8 @@ impl Contact {
     #[must_use]
     pub fn from_points(b1: i32, b2: i32, p1: Vec3s, p2: Vec3s, normal: Vec3s, depth: f64) -> Self {
         Self {
+            o1: None,
+            o2: None,
             b1,
             b2,
             normal,
@@ -374,6 +385,25 @@ impl CollisionResult {
         &self.contacts
     }
 
+    /// Sets the geometries of the contacts from index `first` on.
+    pub(crate) fn set_contact_objects(&mut self, first: usize, o1: GeometryId, o2: GeometryId) {
+        for c in &mut self.contacts[first..] {
+            c.o1 = Some(o1);
+            c.o2 = Some(o2);
+        }
+    }
+
+    /// Reverses the object order of every contact: swaps the geometries, primitive
+    /// indices and nearest points and flips the normal.
+    pub fn swap_objects(&mut self) {
+        for c in &mut self.contacts {
+            std::mem::swap(&mut c.o1, &mut c.o2);
+            std::mem::swap(&mut c.b1, &mut c.b2);
+            c.nearest_points.swap(0, 1);
+            c.normal *= -1.0;
+        }
+    }
+
     /// Resets to the default result, keeping the cached guesses.
     pub fn clear(&mut self) {
         self.distance_lower_bound = f64::MAX;
@@ -482,6 +512,12 @@ pub struct DistanceResult {
     pub normal: Vec3s,
     /// Nearest points on the first and second object.
     pub nearest_points: [Vec3s; 2],
+    /// First geometry, set by the distance query; not serialized.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub o1: Option<GeometryId>,
+    /// Second geometry, set by the distance query; not serialized.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub o2: Option<GeometryId>,
     /// Primitive index in the first object, or [`NONE`].
     pub b1: i32,
     /// Primitive index in the second object, or [`NONE`].
@@ -503,6 +539,8 @@ impl DistanceResult {
             min_distance,
             normal: nan_vec(),
             nearest_points: [nan_vec(); 2],
+            o1: None,
+            o2: None,
             b1: NONE,
             b2: NONE,
         }
@@ -540,6 +578,8 @@ impl DistanceResult {
     pub fn update_from(&mut self, other: &Self) {
         if self.min_distance > other.min_distance {
             self.min_distance = other.min_distance;
+            self.o1 = other.o1;
+            self.o2 = other.o2;
             self.b1 = other.b1;
             self.b2 = other.b2;
             self.nearest_points = other.nearest_points;
@@ -550,6 +590,8 @@ impl DistanceResult {
     /// Resets to the default result, keeping the cached guesses.
     pub fn clear(&mut self) {
         self.min_distance = f64::MAX;
+        self.o1 = None;
+        self.o2 = None;
         self.b1 = NONE;
         self.b2 = NONE;
         self.nearest_points = [nan_vec(); 2];
@@ -564,6 +606,8 @@ impl PartialEq for DistanceResult {
         self.min_distance == other.min_distance
             && self.nearest_points == other.nearest_points
             && self.normal == other.normal
+            && self.o1 == other.o1
+            && self.o2 == other.o2
             && self.b1 == other.b1
             && self.b2 == other.b2
     }

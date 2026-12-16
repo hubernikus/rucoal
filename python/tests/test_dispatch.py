@@ -1,0 +1,118 @@
+"""collide/distance dispatch, CollisionObject and the CollisionGeometry attributes."""
+
+import pytest
+
+import rucoal
+
+TETRA_V = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+TETRA_T = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]
+
+
+def tetra() -> rucoal.BVHModelOBBRSS:
+    """Return a built OBBRSS tetrahedron."""
+    m = rucoal.BVHModelOBBRSS()
+    m.beginModel(len(TETRA_T), len(TETRA_V))
+    m.addVertices(TETRA_V)
+    m.addTriangles(TETRA_T)
+    m.endModel()
+    return m
+
+
+def at(x: float) -> rucoal.Transform3s:
+    """Return a translation along x."""
+    return rucoal.Transform3s([x, 0.0, 0.0])
+
+
+def test_geometry_attributes() -> None:
+    """Defaults, cost thresholds and the local box of a shape."""
+    box = rucoal.Box(2.0, 4.0, 6.0)
+    assert box.aabb_radius == -1
+    assert (box.cost_density, box.threshold_occupied, box.threshold_free) == (1, 1, 0)
+    assert box.isOccupied()
+    assert not box.isFree()
+    assert not box.isUncertain()
+    box.cost_density = 0.5
+    assert box.isUncertain()
+    box.computeLocalAABB()
+    assert (box.aabb_local.min_, box.aabb_local.max_) == ([-1, -2, -3], [1, 2, 3])
+    assert box.aabb_center == [0, 0, 0]
+    assert box.aabb_radius == pytest.approx(14**0.5)
+    sphere = rucoal.Sphere(0.5)
+    sphere.setSweptSphereRadius(0.25)
+    sphere.computeLocalAABB()
+    assert sphere.aabb_local.max_ == [0.75, 0.75, 0.75]
+    assert sphere.aabb_radius == sphere.radius
+
+
+def test_object_box_follows_compute_aabb() -> None:
+    """The box getAABB returns follows computeAABB."""
+    obj = rucoal.CollisionObject(rucoal.Sphere(1.0), at(2.0))
+    box = obj.getAABB()
+    assert (box.min_, box.max_) == ([1, -1, -1], [3, 1, 1])
+    obj.setTranslation([0.0, 0.0, 0.0])
+    assert box.min_ == [1, -1, -1]
+    obj.computeAABB()
+    assert box.min_ == [-1, -1, -1]
+    assert obj.isIdentityTransform()
+    assert obj.getNodeType() == rucoal.NODE_TYPE.GEOM_SPHERE
+    assert obj.getObjectType() == rucoal.OBJECT_TYPE.OT_GEOM
+
+
+def test_object_constructors_and_geometry() -> None:
+    """Pose overloads, the local box flag and swapping the geometry."""
+    sphere = rucoal.Sphere(1.0)
+    obj = rucoal.CollisionObject(sphere, False)  # noqa: FBT003 -- the Python API takes the flag only by position
+    assert obj.getAABB().min_[0] > obj.getAABB().max_[0]
+    assert obj.collisionGeometry() is sphere
+    obj = rucoal.CollisionObject(sphere, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 3])
+    assert obj.getTransform() == rucoal.Transform3s([0.0, 0.0, 3.0])
+    mesh = tetra()
+    obj.setCollisionGeometry(mesh)
+    assert obj.getNodeType() == rucoal.NODE_TYPE.BV_OBBRSS
+    assert obj.getAABB().max_ == [1, 1, 4]
+
+
+def test_queries_on_objects_and_geometries() -> None:
+    """Both overloads, shape-first mesh pairs and the prepared queries agree."""
+    mesh, sphere = tetra(), rucoal.Sphere(0.5)
+    o1, o2 = rucoal.CollisionObject(sphere, at(-1.0)), rucoal.CollisionObject(mesh)
+    d = rucoal.distance(o1, o2, rucoal.DistanceRequest(), res := rucoal.DistanceResult())
+    assert d == pytest.approx(0.5)
+    assert res.getNearestPoint1() == pytest.approx([-0.5, 0, 0])
+    assert res.getNearestPoint2() == pytest.approx([0, 0, 0])
+    prepared = rucoal.ComputeDistance(sphere, mesh)
+    res = rucoal.DistanceResult()
+    assert prepared(at(-1.0), rucoal.Transform3s(), rucoal.DistanceRequest(), res) == d
+    req, res = rucoal.CollisionRequest(), rucoal.CollisionResult()
+    assert rucoal.collide(sphere, at(-0.25), mesh, rucoal.Transform3s(), req, res) == 1
+    assert rucoal.ComputeCollision(sphere, mesh)(at(-0.25), rucoal.Transform3s(), req, res) == 1
+
+
+def test_errors() -> None:
+    """Unsupported pairs and no contacts raise ValueError, swept spheres on meshes RuntimeError."""
+    box, triangle = rucoal.Box(1.0, 1.0, 1.0), rucoal.TriangleP([0, 0, 0], [1, 0, 0], [0, 1, 0])
+    tf = rucoal.Transform3s()
+    with pytest.raises(ValueError, match="GEOM_TRIANGLE and node type GEOM_BOX is not yet"):
+        rucoal.distance(triangle, tf, box, tf, rucoal.DistanceRequest(), rucoal.DistanceResult())
+    with pytest.raises(ValueError, match="not yet supported"):
+        rucoal.ComputeCollision(tetra(), triangle)
+    req = rucoal.CollisionRequest()
+    req.num_max_contacts = 0
+    with pytest.raises(ValueError, match="Invalid number of max contacts"):
+        rucoal.collide(box, tf, box, tf, req, rucoal.CollisionResult())
+    box.setSweptSphereRadius(0.1)
+    with pytest.raises(RuntimeError, match="Swept-sphere radius not yet supported"):
+        rucoal.collide(tetra(), tf, box, tf, rucoal.CollisionRequest(), rucoal.CollisionResult())
+
+
+def test_bounding_volume_guess_needs_local_boxes() -> None:
+    """The bounding-volume guess before computeLocalAABB raises RuntimeError."""
+    req = rucoal.DistanceRequest()
+    req.gjk_initial_guess = rucoal.GJKInitialGuess.BoundingVolumeGuess
+    e, c = rucoal.Ellipsoid(0.3, 0.4, 0.5), rucoal.Cylinder(0.3, 0.6)
+    with pytest.raises(RuntimeError, match="computeLocalAABB must have been called"):
+        rucoal.distance(e, rucoal.Transform3s(), c, at(2.0), req, rucoal.DistanceResult())
+    e.computeLocalAABB()
+    c.computeLocalAABB()
+    d = rucoal.distance(e, rucoal.Transform3s(), c, at(2.0), req, rucoal.DistanceResult())
+    assert d == pytest.approx(1.4)

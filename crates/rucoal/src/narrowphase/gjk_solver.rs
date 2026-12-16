@@ -4,7 +4,7 @@ use crate::Error;
 use crate::collision::{CollisionRequest, DistanceRequest, QueryRequest};
 use crate::math::{
     GjkConvergenceCriterion, GjkConvergenceCriterionType, GjkInitialGuess, GjkVariant,
-    SupportFuncGuess, Transform3s, Vec3s,
+    SupportFuncGuess, Transform3s, Vec3s, mat3_mul_vec,
 };
 use crate::narrowphase::gjk::{Epa, EpaStatus, Gjk, GjkStatus};
 use crate::narrowphase::minkowski_difference::MinkowskiDiff;
@@ -197,7 +197,7 @@ impl GjkSolver {
     /// The statuses of `self.gjk` and `self.epa` tell what happened.
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] for [`GjkInitialGuess::BoundingVolumeGuess`] without
+    /// [`Error::Runtime`] for [`GjkInitialGuess::BoundingVolumeGuess`] without
     /// [`Self::aabb_local_centers`], or with a triangle (moved into the frame of the
     /// other shape, it has no local AABB).
     pub fn shape_distance(
@@ -252,10 +252,10 @@ impl GjkSolver {
             GjkInitialGuess::CachedGuess => self.cached_guess,
             GjkInitialGuess::BoundingVolumeGuess => match self.aabb_local_centers {
                 Some([c1, c2]) if !relative_transformation_already_computed => {
-                    c1 - (md.or1 * c2 + md.ot1)
+                    c1 - (mat3_mul_vec(&md.or1, &c2) + md.ot1)
                 }
                 _ => {
-                    return Err(Error::InvalidArgument(
+                    return Err(Error::Runtime(
                         "computeLocalAABB must have been called on the shapes before using \
                          GJKInitialGuess::BoundingVolumeGuess.",
                     ));
@@ -377,7 +377,7 @@ fn to_world(
     normal: Vec3s,
 ) -> ShapeDistance {
     let p = tf1.transform(&(0.5 * (p1 + p2)));
-    let normal = tf1.rotation() * normal;
+    let normal = mat3_mul_vec(tf1.rotation(), &normal);
     ShapeDistance {
         distance,
         p1: p - 0.5 * distance * normal,

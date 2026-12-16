@@ -4,7 +4,7 @@ use std::ops::{Mul, MulAssign};
 
 use nalgebra::{Quaternion, UnitQuaternion};
 
-use super::{DUMMY_PRECISION, Matrix3s, Vec3s};
+use super::{DUMMY_PRECISION, Matrix3s, Vec3s, mat3_mul, mat3_mul_vec};
 
 /// Rigid transform `x -> R x + T`.
 ///
@@ -113,7 +113,7 @@ impl Transform3s {
     /// Applies the transform to point `v`.
     #[must_use]
     pub fn transform(&self, v: &Vec3s) -> Vec3s {
-        self.r * v + self.t
+        mat3_mul_vec(&self.r, v) + self.t
     }
 
     /// Applies the inverse transform to point `v`.
@@ -125,7 +125,7 @@ impl Transform3s {
     /// Inverts in place.
     pub fn inverse_in_place(&mut self) -> &mut Self {
         self.r.transpose_mut();
-        self.t = -(self.r * self.t);
+        self.t = -mat3_mul_vec(&self.r, &self.t);
         self
     }
 
@@ -169,14 +169,14 @@ impl Transform3s {
 impl Mul for Transform3s {
     type Output = Self;
     fn mul(self, other: Self) -> Self {
-        Self::new(self.r * other.r, self.r * other.t + self.t)
+        Self::new(mat3_mul(&self.r, &other.r), self.transform(&other.t))
     }
 }
 
 impl MulAssign for Transform3s {
     fn mul_assign(&mut self, other: Self) {
-        self.t += self.r * other.t;
-        self.r *= other.r;
+        self.t = self.transform(&other.t);
+        self.r = mat3_mul(&self.r, &other.r);
     }
 }
 
@@ -252,8 +252,8 @@ pub fn relative_transform(tf1: &Transform3s, tf2: &Transform3s) -> Transform3s {
 /// Transform `tf` with `tf * tf1 = tf2`.
 #[must_use]
 pub fn relative_transform2(tf1: &Transform3s, tf2: &Transform3s) -> Transform3s {
-    let r = tf2.r * tf1.r.transpose();
-    Transform3s::new(r, tf2.t - r * tf1.t)
+    let r = mat3_mul(&tf2.r, &tf1.r.transpose());
+    Transform3s::new(r, tf2.t - mat3_mul_vec(&r, &tf1.t))
 }
 
 /// Orthonormal basis whose third column is `vec` normalised.

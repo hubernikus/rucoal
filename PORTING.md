@@ -99,7 +99,7 @@ Layout set up in M0, so tracks add or fill files and rarely touch shared ones.
   - H: `mesh_loader/`; K: `broadphase/`. Each owns its `mod.rs` and adds files there.
 - Later tracks add their files plus one `pub mod` line, after the tracks before them have merged:
   - D: `bvh/`; T: `traversal/`.
-  - X: `collision/collision.rs`, `collision/distance.rs`, and `CollisionGeometry`/`CollisionObject` in `collision/collision_object.rs`.
+  - X: `collision/collide.rs` (`collision.cpp`; clippy rejects `collision::collision`), `collision/distance.rs`, and `CollisionGeometry`/`CollisionObject` in `collision/collision_object.rs`.
   - P: `collision/contact_patch.rs`.
 - S adds serde derives to existing structs; it is the one M1 track that edits M0 files.
 - New dependencies go into `Cargo.toml` and `Cargo.lock`, which conflict between branches; rebase and let cargo regenerate the lock file.
@@ -124,6 +124,8 @@ Layout set up in M0, so tracks add or fill files and rarely touch shared ones.
   `query_request_class!`/`query_result_class!` add the `QueryRequest`/`QueryResult` attributes;
   `copy_arg` and `no_overload` implement the overloaded constructors (`#[pyo3(signature = (*args))]`).
 - Vectors cross as lists (`math::vec3`, `math::list3`); the reference returns numpy arrays, so tests compare with `np.asarray`.
+  Exception: `CollisionObject.getTranslation`/`getRotation` return numpy arrays, since callers do arithmetic on them.
+  numpy is therefore a runtime dependency.
 - `python/rucoal/__init__.py` star-imports the native module: no edit needed.
 - `python/rucoal/_rucoal.pyi` has one section per binding file, headed by a dashed comment naming the file.
   Add each signature to the section of the file that defines the binding.

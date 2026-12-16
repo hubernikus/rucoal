@@ -3,6 +3,8 @@
 //! A support function returns a point of a shape that is furthest along a direction,
 //! expressed in the local frame of the shape.
 
+use std::sync::OnceLock;
+
 use crate::math::{DUMMY_PRECISION, Vec3s};
 use crate::shape::{Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Sphere, TriangleP};
 
@@ -167,10 +169,23 @@ pub fn triangle_support(triangle: &TriangleP, dir: &Vec3s, options: SupportOptio
 /// Box support: the corner in the octant of `dir`, 0 along near-zero components.
 #[must_use]
 pub fn box_support(b: &Box, dir: &Vec3s, options: SupportOptions) -> Vec3s {
-    // Gives the box a preferred side in edge cases. The reference computes this factor
-    // once, from the first direction it ever sees; that direction nearly always has a
-    // zero component (the default GJK guess is the x axis), hence the constant.
+    // Gives the box a preferred side in edge cases. The factor is fixed once per process
+    // and option, by whether the first direction has a zero component. Without the swept
+    // sphere, that direction nearly always is GJK's default guess, the x axis, hence the
+    // constant; with it, it is the first half-space or plane normal, which can be any.
+    // The first call on any thread wins, so tests must not depend on the swept factor.
     const INFLATE: f64 = 1.0 + 1e-10;
+    static SWEPT_INFLATE: OnceLock<f64> = OnceLock::new();
+    let inflate = match options {
+        SupportOptions::NoSweptSphere => INFLATE,
+        SupportOptions::WithSweptSphere => *SWEPT_INFLATE.get_or_init(|| {
+            if dir.iter().any(|&x| x == 0.0) {
+                INFLATE
+            } else {
+                1.0
+            }
+        }),
+    };
     let mut support = Vec3s::zeros();
     for i in 0..3 {
         let s1 = if dir[i] > DUMMY_PRECISION {
@@ -179,7 +194,7 @@ pub fn box_support(b: &Box, dir: &Vec3s, options: SupportOptions) -> Vec3s {
             0.0
         };
         let s2 = if dir[i] < -DUMMY_PRECISION {
-            -INFLATE * b.half_side[i]
+            -inflate * b.half_side[i]
         } else {
             0.0
         };

@@ -83,14 +83,16 @@ jobs:
       - name: Smoke test
         if: matrix.smoke == 'host'
         shell: bash
+        # numpy comes from the index; rucoal only from the built wheel.
         run: |
+          python -m pip install numpy
           python -m pip install --no-index --find-links dist rucoal
           python -c "$SMOKE_TEST"
       - name: Smoke test in Alpine
         if: matrix.smoke == 'alpine'
         run: |
           docker run --rm -e SMOKE_TEST -v "$PWD/dist:/dist:ro" python:3.12-alpine \
-            sh -c 'pip install --no-index --find-links /dist rucoal && python -c "$SMOKE_TEST"'
+            sh -c 'pip install numpy && pip install --no-index --find-links /dist rucoal && python -c "$SMOKE_TEST"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheels-${{ matrix.target }}-${{ matrix.manylinux || 'native' }}

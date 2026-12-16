@@ -16,7 +16,7 @@ use crate::bv::obbrss::Obbrss;
 use crate::bv::rss::Rss;
 use crate::bvh::bv_fitter::Fit;
 use crate::math::tools::generate_coordinate_system;
-use crate::math::{Matrix3s, Transform3s, Vec3s};
+use crate::math::{Matrix3s, Transform3s, Vec3s, mat3_mul, mat3_mul_vec};
 
 const TOO_SMALL: Error =
     Error::InvalidArgument("value is two small. It should be at least: minInflationValue()");
@@ -408,7 +408,7 @@ impl TriangleP {
 
 /// Normal and offset of the plane `n . x = d` moved by `tf`: `n' = R n`, `d' = d + n' . T`.
 fn transform_plane(n: &Vec3s, d: f64, tf: &Transform3s) -> (Vec3s, f64) {
-    let n = tf.rotation() * n;
+    let n = mat3_mul_vec(tf.rotation(), n);
     let d = d + n.dot(tf.translation());
     (n, d)
 }
@@ -504,12 +504,12 @@ pub trait ComputeBv<BV> {
     /// Volume of type `BV` around `self` in pose `tf`.
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] for a shape with a swept-sphere radius where the volume
-    /// does not support it.
+    /// [`Error::Runtime`] for a shape with a swept-sphere radius where the volume does not
+    /// support it.
     fn compute_bv(&self, tf: &Transform3s) -> Result<BV, Error>;
 }
 
-const SWEPT_SPHERE: Error = Error::InvalidArgument("Swept-sphere radius not yet supported.");
+const SWEPT_SPHERE: Error = Error::Runtime("Swept-sphere radius not yet supported.");
 
 fn check_no_swept_sphere(base: ShapeBase) -> Result<(), Error> {
     if base.swept_sphere_radius() > 0.0 {
@@ -537,7 +537,10 @@ fn round_extent(r: &Matrix3s, radius: f64, half_length: f64) -> Vec3s {
 
 impl ComputeBv<Aabb> for Box {
     fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
-        Ok(centred_aabb(tf, tf.rotation().abs() * self.half_side))
+        Ok(centred_aabb(
+            tf,
+            mat3_mul_vec(&tf.rotation().abs(), &self.half_side),
+        ))
     }
 }
 
@@ -550,7 +553,7 @@ impl ComputeBv<Aabb> for Sphere {
 impl ComputeBv<Aabb> for Ellipsoid {
     /// The radii are rotated without absolute values, so the box can be too small.
     fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
-        Ok(centred_aabb(tf, tf.rotation() * self.radii))
+        Ok(centred_aabb(tf, mat3_mul_vec(tf.rotation(), &self.radii)))
     }
 }
 
@@ -583,7 +586,7 @@ impl ComputeBv<Aabb> for ConvexBase {
     fn compute_bv(&self, tf: &Transform3s) -> Result<Aabb, Error> {
         let mut bv = Aabb::default();
         for p in convex_points(self) {
-            bv += tf.rotation() * p + tf.translation();
+            bv += tf.transform(p);
         }
         Ok(bv)
     }
@@ -716,8 +719,8 @@ impl ComputeBv<Obb> for ConvexBase {
     fn compute_bv(&self, tf: &Transform3s) -> Result<Obb, Error> {
         check_no_swept_sphere(self.base)?;
         let mut bv = Obb::fit(convex_points(self));
-        bv.axes = tf.rotation() * bv.axes;
-        bv.to = tf.rotation() * bv.to + tf.translation();
+        bv.axes = mat3_mul(tf.rotation(), &bv.axes);
+        bv.to = tf.transform(&bv.to);
         Ok(bv)
     }
 }
@@ -787,7 +790,7 @@ impl ComputeBv<Kios> for Halfspace {
 /// Axes `(n, u, v)` of a plane with normal `n`, and the plane point closest to the origin,
 /// both moved by `tf`.
 fn plane_frame(s: &Plane, tf: &Transform3s) -> (Matrix3s, Vec3s) {
-    let n = tf.rotation() * s.n;
+    let n = mat3_mul_vec(tf.rotation(), &s.n);
     let (u, v) = generate_coordinate_system(&n);
     (
         Matrix3s::from_columns(&[n, u, v]),
