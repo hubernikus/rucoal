@@ -25,8 +25,8 @@ use crate::collision::{
     Borrowed, KeepObjects, PyCollisionObject, PyCollisionRequest, PyCollisionResult,
     PyDistanceRequest, PyDistanceResult,
 };
-use crate::py_error;
 use crate::shape::{PyHalfspace, PyPlane};
+use crate::{not_instantiable, py_error};
 
 /// A Python `CollisionObject` tracked by a manager, compared by identity.
 ///
@@ -227,6 +227,12 @@ pub(crate) struct PyCollisionCallBackBase;
 
 #[pymethods]
 impl PyCollisionCallBackBase {
+    #[new]
+    #[pyo3(signature = (*_args))]
+    fn new(py: Python<'_>, _args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        not_instantiable(py)
+    }
+
     fn init(_slf: &Bound<'_, Self>) -> PyResult<()> {
         Err(pure_virtual())
     }
@@ -251,6 +257,12 @@ pub(crate) struct PyDistanceCallBackBase;
 
 #[pymethods]
 impl PyDistanceCallBackBase {
+    #[new]
+    #[pyo3(signature = (*_args))]
+    fn new(py: Python<'_>, _args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        not_instantiable(py)
+    }
+
     fn init(_slf: &Bound<'_, Self>) -> PyResult<()> {
         Err(pure_virtual())
     }
@@ -617,6 +629,12 @@ pub(crate) struct PyBroadPhaseCollisionManager(Manager);
 
 #[pymethods]
 impl PyBroadPhaseCollisionManager {
+    #[new]
+    #[pyo3(signature = (*_args))]
+    fn new(py: Python<'_>, _args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        not_instantiable(py)
+    }
+
     #[pyo3(name = "registerObjects")]
     fn register_objects(&mut self, other_objs: Vec<Bound<'_, PyCollisionObject>>) {
         let objs: Vec<Handle> = other_objs.into_iter().map(|o| Handle::new(&o)).collect();

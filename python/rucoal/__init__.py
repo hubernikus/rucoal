@@ -9,8 +9,8 @@ from rucoal import _rucoal
 from rucoal._rucoal import *  # noqa: F403
 
 
-class _NotPicklableError(RuntimeError, TypeError):
-    """Pickling of a class without pickle support.
+class _RuntimeTypeError(RuntimeError, TypeError):
+    """Pickling or instantiating a class that does not support it.
 
     A RuntimeError, as the C++ bindings raise, and a TypeError, as Python raises by default.
     """
@@ -18,7 +18,7 @@ class _NotPicklableError(RuntimeError, TypeError):
 
 def _not_picklable(obj: object) -> NoReturn:
     msg = f'Pickling of "rucoal.{type(obj).__name__}" instances is not enabled'
-    raise _NotPicklableError(msg)
+    raise _RuntimeTypeError(msg)
 
 
 def _reduce_enum(member: object) -> tuple[object, tuple[type, str]]:

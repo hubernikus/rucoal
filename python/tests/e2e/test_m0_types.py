@@ -187,3 +187,27 @@ def test_box_from_vector(impl: ModuleType) -> None:
     """Box takes full side lengths, as three scalars or one vector."""
     close(REF.Box(np.array([1.0, 2.0, 3.0])).halfSide, impl.Box(1.0, 2.0, 3.0).halfSide, EXACT, "")
     close(REF.Box(1.0, 2.0, 3.0).halfSide, impl.Box(np.array([1.0, 2.0, 3.0])).halfSide, EXACT, "")
+
+
+ABSTRACT = [
+    "CollisionGeometry",
+    "ShapeBase",
+    "ConvexBase",
+    "BVHModelBase",
+    "CPUTimes",
+    "CollisionCallBackBase",
+    "DistanceCallBackBase",
+    "BroadPhaseCollisionManager",
+]
+
+
+@pytest.mark.parametrize("name", ABSTRACT)
+def test_abstract_constructor_raises_runtime_error(impl: ModuleType, name: str) -> None:
+    """Classes Python cannot instantiate raise coal's RuntimeError, whatever the arguments."""
+    for m in (REF, impl):
+        cls = getattr(m, name)
+        for args in [(), (1.0,), (None, 2)]:
+            with pytest.raises(RuntimeError, match="cannot be instantiated from Python"):
+                cls(*args)
+        with pytest.raises(TypeError):
+            cls(x=1)

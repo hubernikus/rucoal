@@ -17,7 +17,7 @@ use crate::math::{PyTriangle, list3, rows3, vec3};
 use crate::shape::{
     PyCollisionGeometry, PyConvex, PyConvexBase, PyNodeType, PyObjectType, shape_init,
 };
-use crate::{Reduced, deprecated, from_state, no_overload, py_error, reduce};
+use crate::{Reduced, deprecated, from_state, no_overload, not_instantiable, py_error, reduce};
 
 py_enum!(PyBvhModelType = BvhModelType, "BVHModelType" {
     Unknown = "BVH_MODEL_UNKNOWN",
@@ -166,6 +166,12 @@ fn points(obj: &Bound<'_, PyAny>) -> PyResult<Vec<Vec3s>> {
 
 #[pymethods]
 impl PyBvhModelBase {
+    #[new]
+    #[pyo3(signature = (*_args))]
+    fn new(py: Python<'_>, _args: &Bound<'_, PyTuple>) -> PyResult<PyClassInitializer<Self>> {
+        not_instantiable(py)
+    }
+
     fn vertex(&self, index: usize) -> PyResult<[f64; 3]> {
         self.0
             .base()

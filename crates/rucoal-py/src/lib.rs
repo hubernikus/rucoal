@@ -74,6 +74,15 @@ fn copy_arg<T: PyClass + Clone>(args: &Bound<'_, PyTuple>) -> PyResult<Option<T>
         .map(|b| b.borrow().clone()))
 }
 
+/// Error of `__new__` for classes Python cannot instantiate: a `RuntimeError`, as the
+/// reference raises, that is also the `TypeError` Python raises by default.
+fn not_instantiable<T>(py: Python<'_>) -> PyResult<T> {
+    let error = py.import("rucoal")?.getattr("_RuntimeTypeError")?;
+    Err(PyErr::from_value(error.call1((
+        "This class cannot be instantiated from Python",
+    ))?))
+}
+
 /// Converts a rucoal error into the matching Python exception.
 #[expect(clippy::needless_pass_by_value, reason = "used as map_err(py_error)")]
 fn py_error(e: rucoal::Error) -> PyErr {

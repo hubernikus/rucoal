@@ -29,7 +29,7 @@ use crate::shape::{
     PyBox, PyCapsule, PyCollisionGeometry, PyCone, PyConvexBase, PyCylinder, PyEllipsoid,
     PyHalfspace, PyNodeType, PyObjectType, PyPlane, PySphere, PyTriangleP,
 };
-use crate::{deprecated, no_overload, py_error};
+use crate::{deprecated, no_overload, not_instantiable, py_error};
 
 py_enum!(PyGjkInitialGuess = GjkInitialGuess, "GJKInitialGuess" {
     DefaultGuess = "DefaultGuess",
@@ -79,6 +79,12 @@ pub(crate) struct PyCpuTimes(CpuTimes);
 
 #[pymethods]
 impl PyCpuTimes {
+    #[new]
+    #[pyo3(signature = (*_args))]
+    fn new(py: Python<'_>, _args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        not_instantiable(py)
+    }
+
     #[getter]
     const fn wall(&self) -> f64 {
         self.0.wall

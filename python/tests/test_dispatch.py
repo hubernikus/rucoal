@@ -177,3 +177,11 @@ def test_contact_from_geometries() -> None:
         rucoal.Contact(obj, None, 1, 2)  # ty: ignore[invalid-argument-type] -- the error under test
     with pytest.raises(TypeError):
         rucoal.Contact(None, None, 1)  # ty: ignore[no-matching-overload] -- the error under test
+
+
+def test_abstract_constructor_error_is_a_type_error() -> None:
+    """Abstract classes raise an error that is both RuntimeError and TypeError."""
+    for cls in (rucoal.CollisionGeometry, rucoal.ShapeBase, rucoal.CollisionCallBackBase):
+        with pytest.raises(RuntimeError) as error:
+            cls()
+        assert isinstance(error.value, TypeError)
