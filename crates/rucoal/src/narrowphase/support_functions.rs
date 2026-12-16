@@ -173,6 +173,7 @@ pub fn box_support(b: &Box, dir: &Vec3s, options: SupportOptions) -> Vec3s {
     // and option, by whether the first direction has a zero component. Without the swept
     // sphere, that direction nearly always is GJK's default guess, the x axis, hence the
     // constant; with it, it is the first half-space or plane normal, which can be any.
+    // The first call on any thread wins, so tests must not depend on the swept factor.
     const INFLATE: f64 = 1.0 + 1e-10;
     static SWEPT_INFLATE: OnceLock<f64> = OnceLock::new();
     let inflate = match options {
