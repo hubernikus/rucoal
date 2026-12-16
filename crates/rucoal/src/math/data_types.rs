@@ -28,6 +28,28 @@ pub type SupportFuncGuess = Vector2<i32>;
 /// Eigen's `NumTraits<double>::dummy_precision()`, the default fuzzy tolerance.
 pub const DUMMY_PRECISION: f64 = 1e-12;
 
+/// `m * v` rounded as the reference's fixed-size product: rows 0 and 1 add their terms
+/// in order, row 2 adds its last two terms first.
+#[must_use]
+pub fn mat3_mul_vec(m: &Matrix3s, v: &Vec3s) -> Vec3s {
+    let term = |i: usize, k: usize| m[(i, k)] * v[k];
+    Vec3s::new(
+        term(0, 0) + term(0, 1) + term(0, 2),
+        term(1, 0) + term(1, 1) + term(1, 2),
+        term(2, 0) + (term(2, 1) + term(2, 2)),
+    )
+}
+
+/// `a * b` rounded as [`mat3_mul_vec`], column by column.
+#[must_use]
+pub fn mat3_mul(a: &Matrix3s, b: &Matrix3s) -> Matrix3s {
+    let mut out = Matrix3s::zeros();
+    for j in 0..3 {
+        out.set_column(j, &mat3_mul_vec(a, &b.column(j).into_owned()));
+    }
+    out
+}
+
 /// Initial guess of GJK.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
