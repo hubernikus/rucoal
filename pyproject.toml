@@ -50,6 +50,9 @@ ignore = [
     "INP001", # standalone generator scripts, not a package
     "FBT003", # the reference's Python API takes its boolean arguments positionally
 ]
+"bench/*.py" = [
+    "INP001", # standalone script, not a package
+]
 "python/tests/**" = [
     "S101",   # pytest asserts
     "INP001", # pytest collects tests without a package
