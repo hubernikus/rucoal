@@ -1,5 +1,7 @@
 """collide/distance dispatch, CollisionObject and the CollisionGeometry attributes."""
 
+import sys
+
 import pytest
 
 import rucoal
@@ -137,7 +139,7 @@ def test_contacts_keep_their_geometries() -> None:
 
 
 def test_broadphase_contacts_keep_their_geometries() -> None:
-    """Each broadphase contact gives back its pair."""
+    """Each broadphase contact gives back its pair, and init releases the geometries."""
     spheres = [rucoal.Sphere(0.4 + 0.01 * i) for i in range(6)]
     manager = rucoal.DynamicAABBTreeCollisionManager()
     for i, s in enumerate(spheres):
@@ -149,3 +151,9 @@ def test_broadphase_contacts_keep_their_geometries() -> None:
     contacts = callback.data.result.getContacts()
     pairs = sorted(sorted((spheres.index(c.o1), spheres.index(c.o2))) for c in contacts)
     assert pairs == [[i, i + 1] for i in range(5)]
+    del contacts
+    held = sys.getrefcount(spheres[0])
+    callback.init()
+    released = sys.getrefcount(spheres[0])
+    assert callback.data.result.numContacts() == 0
+    assert released == held - 1

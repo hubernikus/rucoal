@@ -198,6 +198,7 @@ macro_rules! data_class {
 
             fn clear(&mut self, py: Python<'_>) {
                 self.with(py, $rust::clear);
+                self.result.bind(py).borrow_mut().clear_objects();
             }
         }
     };

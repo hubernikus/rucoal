@@ -558,6 +558,8 @@ pub(crate) trait KeepObjects {
     fn keep_objects(&mut self, _before: usize, _objects: [(GeometryId, &Bound<'_, PyAny>); 2]) {}
 
     fn copy_objects(&mut self, _py: Python<'_>, _other: &Self) {}
+
+    fn clear_objects(&mut self) {}
 }
 
 impl KeepObjects for PyDistanceResult {}
@@ -586,6 +588,10 @@ impl KeepObjects for PyCollisionResult {
             .iter()
             .map(|(id, o)| (*id, o.clone_ref(py)))
             .collect();
+    }
+
+    fn clear_objects(&mut self) {
+        self.1.clear();
     }
 }
 
