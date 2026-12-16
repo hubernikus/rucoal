@@ -711,6 +711,7 @@ mod tests {
     // Written once by the octomap library from the updates in `fixture_updates`; do not edit.
     const FIXTURE: &[u8] = include_bytes!("../tests/data/octree.bt");
 
+    // The points are dyadic rationals, so the same updates rebuild the fixture byte for byte.
     fn fixture_updates(tree: &mut OcTree) {
         for i in 0..200_i32 {
             let x = f64::from((i * 37) % 64) / 64.0 - 0.5;
