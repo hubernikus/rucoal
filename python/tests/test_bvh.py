@@ -70,6 +70,43 @@ def test_sub_models_and_point_clouds() -> None:
     assert cloud.getNumBVs() == TETRA_NODES
 
 
+def test_numpy_arrays_build_as_lists() -> None:
+    """Numpy arrays give the same model and the same errors as nested lists."""
+    from_lists = tetra(rucoal.BVHModelOBBRSS)
+    m = rucoal.BVHModelOBBRSS()
+    m.beginModel()
+    assert m.addVertices(TETRA_V) == OK
+    assert m.addTriangles(np.array(TETRA_T)) == OK
+    assert m.endModel() == OK
+    assert m == from_lists
+    m = rucoal.BVHModelOBBRSS()
+    m.beginModel()
+    assert m.addSubModel(np.asfortranarray(TETRA_V), np.array(TETRA_T, dtype=np.int32)) == OK
+    assert m.endModel() == OK
+    assert m == from_lists
+    m.beginReplaceModel()
+    assert m.replaceSubModel(TETRA_V.astype(np.float32)) == OK
+    with pytest.raises(OverflowError):
+        m.addTriangles(np.array(TETRA_T) - 1)
+    with pytest.raises(TypeError):
+        m.addTriangles(np.array(TETRA_T, dtype=float))
+    with pytest.raises(TypeError, match="'ps'"):
+        m.addVertices(TETRA_V.ravel())
+    with pytest.raises(NotImplementedError):
+        m.addVertices(memoryview(TETRA_V))
+    with pytest.raises(ValueError, match="length 3"):
+        m.addVertices(np.zeros((2, 4)))
+
+
+def test_non_native_byte_order_arrays_build_as_lists() -> None:
+    """Byte-swapped numpy arrays give the same model as nested lists."""
+    m = rucoal.BVHModelOBBRSS()
+    m.beginModel()
+    assert m.addSubModel(TETRA_V.astype(">f8"), np.array(TETRA_T, dtype=">i8")) == OK
+    assert m.endModel() == OK
+    assert m == tetra(rucoal.BVHModelOBBRSS)
+
+
 def test_replace_and_local_aabb() -> None:
     """Replaced vertices move the local AABB."""
     m = tetra(rucoal.BVHModelOBBRSS)
