@@ -14,6 +14,7 @@
 #include <coal/distance.h>
 #include <coal/shape/convex.h>
 #include <coal/shape/geometric_shapes.h>
+#include <coal/shape/geometric_shapes_utility.h>
 
 #include <cmath>
 #include <cstdio>
@@ -189,6 +190,28 @@ static void queries(std::vector<Row>& collide_rows, std::vector<Row>& distance_r
   }
 }
 
+template <typename BV>
+static void kdop(Row& r, const BV& bv, int n) {
+  for (int i = 0; i < n; ++i) r.d(bv.dist(i));
+}
+
+// Bounding volumes of a half-space (0) or plane (1) at the identity: shape, raw normal, offset,
+// AABB min and max, then the distances of the 16-, 18- and 24-DOP.
+template <typename S>
+static Row shape_bvs(int kind, const Vec3s& n, double d) {
+  S s(n, d);
+  Transform3s id;
+  Row r;
+  r.d(kind); r.v3(n); r.d(d);
+  AABB aabb;
+  computeBV(s, id, aabb);
+  r.v3(aabb.min_); r.v3(aabb.max_);
+  KDOP<16> k16; computeBV(s, id, k16); kdop(r, k16, 16);
+  KDOP<18> k18; computeBV(s, id, k18); kdop(r, k18, 18);
+  KDOP<24> k24; computeBV(s, id, k24); kdop(r, k24, 24);
+  return r;
+}
+
 int main() {
   std::vector<Mesh> meshes = {ico(), cube()};
   std::vector<Case> cases;
@@ -239,4 +262,17 @@ int main() {
   queries<KDOP<24> >(collide_rows, distance_rows, 7, meshes, cases);
   emit("COLLIDE", collide_rows, 12);
   emit("DISTANCE", distance_rows, 12);
+
+  // Normals along every polytope direction, both signs, and one in none of them.
+  const double dirs[][3] = {{1, 0, 0},  {0, 1, 0},  {0, 0, 1},  {1, 1, 0},   {1, 0, 1},
+                            {0, 1, 1},  {1, -1, 0}, {1, 0, -1}, {0, 1, -1},  {1, -1, -1},
+                            {1, -1, 1}, {1, 1, -1}, {0.2, 0.3, 1}};
+  rows.clear();
+  for (int kind = 0; kind < 2; ++kind)
+    for (auto& q : dirs)
+      for (double sign : {1.0, -1.0}) {
+        Vec3s n = sign * Vec3s(q[0], q[1], q[2]);
+        rows.push_back(kind ? shape_bvs<Plane>(kind, n, 0.3) : shape_bvs<Halfspace>(kind, n, 0.3));
+      }
+  emit("SHAPE_BVS", rows);
 }

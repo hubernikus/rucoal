@@ -2,7 +2,8 @@
 //!
 //! `data/gen_traversal_reference.cpp` writes the meshes, the cases and per supported
 //! volume type and case one result row of `data/traversal_reference.rs`. Contact counts and
-//! primitive indices must match exactly, values to `TOL`.
+//! primitive indices must match exactly, values to `TOL`. The volumes of half-spaces and
+//! planes with normals along the polytope directions must match exactly.
 
 #[expect(
     clippy::excessive_precision,
@@ -436,6 +437,35 @@ mod tests {
                     row[1]
                 );
                 assert_ne!(front.len(), 0);
+            }
+        }
+    }
+
+    fn shape_bvs<S>(s: &S, row: &[f64])
+    where
+        S: ComputeBv<Aabb> + ComputeBv<Kdop<16>> + ComputeBv<Kdop<18>> + ComputeBv<Kdop<24>>,
+    {
+        let what = format!("shape {} normal {:?}", row[0], &row[1..4]);
+        let id = Transform3s::identity();
+        let aabb: Aabb = s.compute_bv(&id).expect("volume");
+        let mut got: Vec<f64> = aabb.min.iter().chain(aabb.max.iter()).copied().collect();
+        let k16: Kdop<16> = s.compute_bv(&id).expect("volume");
+        let k18: Kdop<18> = s.compute_bv(&id).expect("volume");
+        let k24: Kdop<24> = s.compute_bv(&id).expect("volume");
+        got.extend((0..16).map(|i| k16.dist(i)));
+        got.extend((0..18).map(|i| k18.dist(i)));
+        got.extend((0..24).map(|i| k24.dist(i)));
+        assert_eq!(got.as_slice(), &row[5..], "{what}");
+    }
+
+    #[test]
+    fn half_space_and_plane_volumes_match_reference() {
+        for row in data::SHAPE_BVS {
+            let n = Vec3s::from_column_slice(&row[1..4]);
+            if row[0] == 0.0 {
+                shape_bvs(&Halfspace::new(n, row[4]), row);
+            } else {
+                shape_bvs(&Plane::new(n, row[4]), row);
             }
         }
     }
