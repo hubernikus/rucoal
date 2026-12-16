@@ -79,10 +79,13 @@ impl Clone for BvhModelBase {
 }
 
 impl PartialEq for BvhModelBase {
-    /// Equal vertices, triangles and previous vertices; the convex polytope, the build state
-    /// and the bounding box are not compared.
+    /// Equal bounding box, vertices, triangles and previous vertices; the convex polytope
+    /// and the build state are not compared.
     fn eq(&self, other: &Self) -> bool {
-        self.tri_indices == other.tri_indices
+        self.aabb_center == other.aabb_center
+            && self.aabb_radius == other.aabb_radius
+            && self.aabb_local == other.aabb_local
+            && self.tri_indices == other.tri_indices
             && self.vertices == other.vertices
             && self.prev_vertices == other.prev_vertices
     }
@@ -1044,6 +1047,17 @@ mod tests {
         for p in ps.iter().chain(&moved) {
             assert!(inside(&m.get_bv(0).bv.obb, p));
         }
+    }
+
+    #[test]
+    fn copies_drop_the_convex_polytope_and_compare_the_local_aabb() {
+        let mut m = built();
+        assert_eq!(m.base.build_convex_representation(false), Ok(()));
+        let copy = m.clone();
+        assert!(copy.base.convex.is_none());
+        assert_eq!(copy, m);
+        m.base.compute_local_aabb();
+        assert_ne!(copy, m);
     }
 
     #[test]
