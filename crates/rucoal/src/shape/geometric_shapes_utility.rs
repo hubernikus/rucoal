@@ -832,37 +832,40 @@ impl ComputeBv<Kios> for Plane {
 }
 
 /// Direction of a half-space or plane normal `n` among the polytope directions: the
-/// indices of its lower and upper bounds, the factor of the offset, and whether the
-/// normal points to the upper side.
+/// indices of its lower and upper bounds, the normal component and the factor that scale
+/// the offset, and whether the normal points to the upper side.
 ///
 /// The first matching case wins. The `n0 == n2` case tests the sign of `n1`, which is 0
 /// there, so it always writes the lower bound; for a plane in a 16-DOP, the `n1 == n2`
 /// case writes its lower bound to direction 6 instead of 5.
 #[expect(clippy::float_cmp, reason = "exact direction tests of the polytope")]
-fn kdop_direction<const N: usize>(n: &Vec3s, plane: bool) -> Option<(usize, usize, f64, bool)> {
+fn kdop_direction<const N: usize>(
+    n: &Vec3s,
+    plane: bool,
+) -> Option<(usize, usize, f64, f64, bool)> {
     let h = N / 2;
-    let dir = |i: usize, scale: f64, positive: bool| Some((i, h + i, scale, positive));
+    let dir = |i: usize, c: f64, factor: f64, positive: bool| Some((i, h + i, c, factor, positive));
     if let Some(i) = aligned_axis(n) {
-        dir(i, 1.0, n[i] > 0.0)
+        dir(i, 1.0, 1.0, n[i] > 0.0)
     } else if n[2] == 0.0 && n[0] == n[1] {
-        dir(3, n[0] * 2.0, n[0] > 0.0)
+        dir(3, n[0], 2.0, n[0] > 0.0)
     } else if n[1] == 0.0 && n[0] == n[2] {
-        dir(4, n[0] * 2.0, n[1] > 0.0)
+        dir(4, n[0], 2.0, n[1] > 0.0)
     } else if n[0] == 0.0 && n[1] == n[2] {
         let lower = if plane && N == 16 { 6 } else { 5 };
-        Some((lower, h + 5, n[1] * 2.0, n[1] > 0.0))
+        Some((lower, h + 5, n[1], 2.0, n[1] > 0.0))
     } else if n[2] == 0.0 && n[0] + n[1] == 0.0 {
-        dir(6, n[0] * 2.0, n[0] > 0.0)
+        dir(6, n[0], 2.0, n[0] > 0.0)
     } else if n[1] == 0.0 && n[0] + n[2] == 0.0 {
-        dir(7, n[0] * 2.0, n[0] > 0.0)
+        dir(7, n[0], 2.0, n[0] > 0.0)
     } else if N >= 18 && n[0] == 0.0 && n[1] + n[2] == 0.0 {
-        dir(8, n[1] * 2.0, n[1] > 0.0)
+        dir(8, n[1], 2.0, n[1] > 0.0)
     } else if N >= 24 && n[0] + n[2] == 0.0 && n[0] + n[1] == 0.0 {
-        dir(9, n[0] * 3.0, n[0] > 0.0)
+        dir(9, n[0], 3.0, n[0] > 0.0)
     } else if N >= 24 && n[0] + n[1] == 0.0 && n[1] + n[2] == 0.0 {
-        dir(10, n[0] * 3.0, n[0] > 0.0)
+        dir(10, n[0], 3.0, n[0] > 0.0)
     } else if N >= 24 && n[0] + n[1] == 0.0 && n[0] + n[2] == 0.0 {
-        dir(11, n[1] * 3.0, n[1] > 0.0)
+        dir(11, n[1], 3.0, n[1] > 0.0)
     } else {
         None
     }
@@ -884,13 +887,13 @@ impl<const N: usize> ComputeBv<Kdop<N>> for Halfspace {
         let new_s = self.transform(tf);
         let (n, d) = (new_s.n, new_s.d);
         let mut bv = unbounded_kdop::<N>();
-        if let Some((lower, upper, scale, positive)) = kdop_direction::<N>(&n, false) {
+        if let Some((lower, upper, c, factor, positive)) = kdop_direction::<N>(&n, false) {
             // Axis directions store `d` on the upper and `-d` on the lower side.
             let axis = lower < 3;
             if positive {
-                *bv.dist_mut(upper) = if axis { d } else { scale * d };
+                *bv.dist_mut(upper) = if axis { d } else { c * d * factor };
             } else {
-                *bv.dist_mut(lower) = if axis { -d } else { scale * d };
+                *bv.dist_mut(lower) = if axis { -d } else { c * d * factor };
             }
         }
         Ok(bv)
@@ -904,11 +907,11 @@ impl<const N: usize> ComputeBv<Kdop<N>> for Plane {
         let new_s = self.transform(tf);
         let (n, d) = (new_s.n, new_s.d);
         let mut bv = unbounded_kdop::<N>();
-        if let Some((lower, upper, scale, positive)) = kdop_direction::<N>(&n, true) {
+        if let Some((lower, upper, c, factor, positive)) = kdop_direction::<N>(&n, true) {
             let value = if lower < 3 {
                 if positive { d } else { -d }
             } else {
-                scale * d
+                c * d * factor
             };
             *bv.dist_mut(lower) = value;
             *bv.dist_mut(upper) = value;
