@@ -505,7 +505,8 @@ serde_checked!(BvhModel<BV>, check);
 
 impl<BV> BvhModel<BV> {
     /// Whether every index points into its array and the nodes form a tree: children
-    /// follow their parent, and a built model has a node per primitive and its root.
+    /// follow their parent, no node has two parents, and a built model has a node per
+    /// primitive and its root.
     fn check(&self) -> Result<(), &'static str> {
         let base = &self.base;
         let num_vertices = base.num_vertices();
@@ -535,12 +536,17 @@ impl<BV> BvhModel<BV> {
         {
             return Err("the hierarchy does not fit the primitives");
         }
+        // A node that is the child of two parents would make traversals exponential.
+        let mut has_parent = vec![false; self.num_bvs];
         for (i, node) in self.bvs[..self.num_bvs].iter().enumerate() {
             let n = node.base;
             let fits = if n.is_leaf() {
                 n.primitive_id() < num_primitives
             } else {
-                n.left_child() > i && n.left_child() < self.num_bvs - 1
+                n.left_child() > i
+                    && n.left_child() < self.num_bvs - 1
+                    && !std::mem::replace(&mut has_parent[n.left_child()], true)
+                    && !std::mem::replace(&mut has_parent[n.right_child()], true)
             };
             let primitives_fit = n
                 .first_primitive
@@ -1308,6 +1314,31 @@ mod tests {
 
     #[cfg(feature = "serde")]
     #[test]
+    fn deserialize_rejects_shared_children() {
+        let (mut ps, mut ts) = square();
+        ps.extend(square().0.iter().map(|p| p + Vec3s::new(2.0, 0.0, 0.0)));
+        ts.extend(
+            square()
+                .1
+                .iter()
+                .map(|t| Triangle::new(t[0] + 4, t[1] + 4, t[2] + 4)),
+        );
+        let mut m = BvhModel::<Obbrss>::new();
+        assert_eq!(m.begin_model(0, 0), Ok(()));
+        assert_eq!(m.base.add_sub_model(&ps, &ts), Ok(()));
+        assert_eq!(m.end_model(), Ok(()));
+        let (a, b) = (m.bvs[0].base.left_child(), m.bvs[0].base.right_child());
+        assert!(!m.bvs[a].base.is_leaf() && !m.bvs[b].base.is_leaf());
+        let state = rmp_serde::to_vec(&m).unwrap();
+        assert!(rmp_serde::from_slice::<BvhModel<Obbrss>>(&state).is_ok());
+        // The second inner node takes the first one's children too.
+        m.bvs[b].base.first_child = m.bvs[a].base.first_child;
+        let state = rmp_serde::to_vec(&m).unwrap();
+        assert!(rmp_serde::from_slice::<BvhModel<Obbrss>>(&state).is_err());
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
     fn deserialize_rejects_bad_indices() {
         assert!(!rejected(|_| {}));
         assert!(rejected(|m| m.bvs[0].base.first_child = 0));
@@ -1318,6 +1349,7 @@ mod tests {
         assert!(rejected(|m| m.primitive_indices.pop().map_or((), drop)));
         assert!(rejected(|m| m.num_bvs = 4));
         assert!(rejected(|m| m.num_bvs = 0));
+
         assert!(rejected(|m| {
             Arc::make_mut(m.base.tri_indices.as_mut().unwrap())[1] = Triangle::new(0, 2, 4);
         }));
