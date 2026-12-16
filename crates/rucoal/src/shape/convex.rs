@@ -839,4 +839,69 @@ mod tests {
             assert_eq!(hv[usize::try_from(ws.indices[k]).unwrap()], ws.points[k]);
         }
     }
+
+    #[test]
+    fn neighbors_match_one_set_per_vertex() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            usize::try_from(seed % u64::try_from(n).unwrap_or(1)).unwrap_or(0)
+        };
+        let expected = |num_points: usize, polygons: &[Vec<usize>]| {
+            let mut sets = vec![BTreeSet::new(); num_points];
+            for p in polygons {
+                let n = p.len();
+                for j in 0..n {
+                    sets[p[j]].insert(u32::try_from(p[(j + n - 1) % n]).unwrap_or(u32::MAX));
+                    sets[p[j]].insert(u32::try_from(p[(j + 1) % n]).unwrap_or(u32::MAX));
+                }
+            }
+            sets
+        };
+        let check = |num_points: usize, polygons: &[Vec<usize>], nn: &Neighbors| {
+            let sets = expected(num_points, polygons);
+            assert_eq!(nn.len(), num_points);
+            for (v, set) in sets.iter().enumerate() {
+                assert_eq!(nn[v].iter().copied().collect::<BTreeSet<_>>(), *set);
+                assert!(nn[v].is_sorted() && nn[v].len() == set.len());
+            }
+        };
+        // Isolated vertices, repeated and degenerate faces, both polygon kinds.
+        for num_points in [1, 2, 3, 7, 40] {
+            for _ in 0..20 {
+                let tris: Vec<Vec<usize>> = (0..next(30))
+                    .map(|_| (0..3).map(|_| next(num_points)).collect())
+                    .collect();
+                let mut all = tris.clone();
+                all.extend_from_within(..tris.len() / 2);
+                let triangles: Vec<Triangle> = all
+                    .iter()
+                    .map(|t| Triangle::new(t[0], t[1], t[2]))
+                    .collect();
+                check(
+                    num_points,
+                    &all,
+                    &neighbors_of(num_points, &triangles).unwrap(),
+                );
+                let quads: Vec<Vec<usize>> = (0..next(30))
+                    .map(|_| (0..4).map(|_| next(num_points)).collect())
+                    .collect();
+                let quadrilaterals: Vec<Quadrilateral> = quads
+                    .iter()
+                    .map(|q| Quadrilateral::new(q[0], q[1], q[2], q[3]))
+                    .collect();
+                check(
+                    num_points,
+                    &quads,
+                    &neighbors_of(num_points, &quadrilaterals).unwrap(),
+                );
+            }
+        }
+        // Vertex indices that would overlap if the key packing were narrower.
+        let wide = Triangle::new(70_000, 1, 65_536);
+        let nn = neighbors_of(70_001, &[wide]).unwrap();
+        check(70_001, &[vec![70_000, 1, 65_536]], &nn);
+    }
 }
