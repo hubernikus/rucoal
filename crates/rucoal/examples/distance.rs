@@ -36,8 +36,10 @@ fn main() -> Result<(), Error> {
     println!("  nearest points {p1:.3?} {p2:.3?}");
 
     // Penetrating: with signed distance enabled, the distance is minus the depth.
+    // A result keeps the smallest distance it has seen, so each query gets a fresh one.
     let overlapping = Transform3s::from_translation(Vec3s::new(0.6, 0.0, 0.0));
     request.enable_signed_distance = true;
+    result = DistanceResult::default();
     let d = distance(
         &cube,
         &at_origin,

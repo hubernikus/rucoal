@@ -31,8 +31,10 @@ print(
 )
 
 # Penetrating: with signed distance enabled, the distance is minus the depth.
+# A result keeps the smallest distance it has seen, so each query gets a fresh one.
 overlapping = rucoal.Transform3s([0.6, 0.0, 0.0])
 request.enable_signed_distance = True
+result = rucoal.DistanceResult()
 d = rucoal.distance(cube, at_origin, ellipsoid, overlapping, request, result)
 print(f"box-ellipsoid signed distance {d:.4f} m, normal {np.round(result.normal, 3)}")
 
