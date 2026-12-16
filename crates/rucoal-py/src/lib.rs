@@ -327,7 +327,10 @@ fn from_state<T: DeserializeOwned>(obj: &Bound<'_, PyAny>, state: &[u8]) -> PyRe
 }
 
 /// Native module behind the `rucoal` Python package.
-#[pymodule]
+///
+/// It needs the interpreter lock: `AABB` relies on it to update its six values together.
+/// A free-threaded interpreter turns the lock back on when it imports the module.
+#[pymodule(gil_used = true)]
 #[pyo3(name = "_rucoal")]
 fn rucoal_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     math::register(m)?;
