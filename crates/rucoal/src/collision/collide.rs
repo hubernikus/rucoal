@@ -94,7 +94,8 @@ pub(crate) fn shape_operand<'a>(
     }
 }
 
-/// Whether the pair needs swapping, or the error if no query exists for it.
+/// Whether the pair needs swapping, or the error if no query exists for it or one of the
+/// geometries lacks the data a query needs.
 pub(crate) fn check_pair(
     query: &'static str,
     supported: fn(NodeType, NodeType) -> bool,
@@ -108,14 +109,16 @@ pub(crate) fn check_pair(
     } else {
         supported(n1, n2)
     };
-    if ok {
-        Ok(swap)
-    } else {
-        Err(Error::UnsupportedPair {
+    if !ok {
+        return Err(Error::UnsupportedPair {
             query,
             node_type1: n1,
             node_type2: n2,
-        })
+        });
+    }
+    match o1.missing_data().or_else(|| o2.missing_data()) {
+        Some(msg) => Err(Error::InvalidArgument(msg)),
+        None => Ok(swap),
     }
 }
 
@@ -403,8 +406,9 @@ fn run(
 ///
 /// # Errors
 /// [`Error::InvalidArgument`] if `request.num_max_contacts` is 0;
-/// [`Error::UnsupportedPair`] for a pair of types without a collision query; the errors of
-/// the query.
+/// [`Error::UnsupportedPair`] for a pair of types without a collision query;
+/// [`Error::InvalidArgument`] if a geometry lacks the data a query needs, see
+/// [`AnyGeometryRef::missing_data`]; the errors of the query.
 pub fn collide<'a, 'b>(
     o1: impl Into<CollisionGeometryRef<'a>>,
     tf1: &Transform3s,
@@ -465,7 +469,9 @@ impl<'a> ComputeCollision<'a> {
     /// Query between `o1` and `o2`.
     ///
     /// # Errors
-    /// [`Error::UnsupportedPair`] for a pair of types without a collision query.
+    /// [`Error::UnsupportedPair`] for a pair of types without a collision query;
+    /// [`Error::InvalidArgument`] if a geometry lacks the data a query needs, see
+    /// [`AnyGeometryRef::missing_data`].
     pub fn new(
         o1: impl Into<CollisionGeometryRef<'a>>,
         o2: impl Into<CollisionGeometryRef<'a>>,

@@ -173,3 +173,15 @@ def test_mesh_loaders_build_models(tmp_path: Path) -> None:
         rucoal.MeshLoader().load(tmp_path / "missing.obj")
     with pytest.raises(ValueError, match="Unhandled"):
         rucoal.MeshLoader(rucoal.NODE_TYPE.GEOM_BOX).load(path)
+
+
+def test_unbuilt_model_raises_in_queries() -> None:
+    """Triangles without a built hierarchy raise ValueError in queries."""
+    m = rucoal.BVHModelOBBRSS()
+    assert m.beginModel() == OK
+    assert m.addSubModel(TETRA_V.tolist(), TETRA_T) == OK
+    tf, sphere = rucoal.Transform3s(), rucoal.Sphere(1.0)
+    with pytest.raises(ValueError, match="not built"):
+        rucoal.collide(sphere, tf, m, tf, rucoal.CollisionRequest(), rucoal.CollisionResult())
+    with pytest.raises(ValueError, match="not built"):
+        rucoal.ComputeDistance(m, sphere)

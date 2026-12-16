@@ -351,7 +351,10 @@ impl<BV: HeightFieldBv> HeightField<BV> {
             ));
         }
         self.heights = cwise_max(new_heights, self.min_height);
-        self.max_height = self.recursive_update_height(0);
+        // A default height field has no cells, so no hierarchy to update.
+        if !self.bvs.is_empty() {
+            self.max_height = self.recursive_update_height(0);
+        }
         Ok(())
     }
 
@@ -509,6 +512,14 @@ mod tests {
                 0.0, 0.3, 0.9, 0.2,
             ],
         )
+    }
+
+    #[test]
+    fn default_updates_its_empty_heights() {
+        let mut hf = HeightField::<Obbrss>::default();
+        let max_height = hf.max_height();
+        assert_eq!(hf.update_heights(&MatrixXs::zeros(0, 0)), Ok(()));
+        assert_eq!(hf.max_height(), max_height);
     }
 
     #[test]

@@ -106,3 +106,14 @@ def test_collide_and_distance(kind: type[HeightField]) -> None:
     assert obj.getAABB().max_[2] == pytest.approx(0.3)
     with pytest.raises(ValueError, match="height field and a shape is not implemented"):
         rucoal.distance(hf, tf, sphere, near, rucoal.DistanceRequest(), rucoal.DistanceResult())
+
+
+def test_default_raises_in_queries(kind: type[HeightField]) -> None:
+    """A default height field has no cells: queries raise ValueError, updates keep it empty."""
+    hf, sphere, tf = kind(), rucoal.Sphere(1.0), rucoal.Transform3s()
+    hf.updateHeights([])
+    assert hf.getHeights() == []
+    with pytest.raises(ValueError, match="no cells"):
+        rucoal.collide(hf, tf, sphere, tf, rucoal.CollisionRequest(), rucoal.CollisionResult())
+    with pytest.raises(ValueError, match="no cells"):
+        rucoal.ComputeCollision(sphere, hf)

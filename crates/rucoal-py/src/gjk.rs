@@ -1,8 +1,9 @@
 //! Bindings of rucoal's GJK and Minkowski difference.
 
-use pyo3::exceptions::{PyRuntimeError, PyTypeError};
+use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
+use rucoal::collision::AnyGeometryRef;
 use rucoal::math::{SupportFuncGuess, Transform3s};
 use rucoal::narrowphase::gjk::{Gjk, GjkStatus};
 use rucoal::narrowphase::minkowski_difference::MinkowskiDiff;
@@ -36,8 +37,16 @@ enum Borrowed<'py> {
 }
 
 impl<'py> Borrowed<'py> {
-    /// Borrows a shape GJK supports; other geometries raise `RuntimeError`.
+    /// Borrows a shape GJK supports; other geometries raise `RuntimeError`, a convex
+    /// polytope without points `ValueError`.
     fn new(shape: &Bound<'py, PyAny>) -> PyResult<Self> {
+        if let Ok(s) = shape.cast::<PyConvexBase>() {
+            let s = s.borrow();
+            if let Some(msg) = AnyGeometryRef::from(&s.0.base).missing_data() {
+                return Err(PyValueError::new_err(msg));
+            }
+            return Ok(Self::Convex(s));
+        }
         macro_rules! try_cast {
             ($($py:ident => $variant:ident),*) => {$(
                 if let Ok(s) = shape.cast::<$py>() {
@@ -52,8 +61,7 @@ impl<'py> Borrowed<'py> {
             PyEllipsoid => Ellipsoid,
             PyCapsule => Capsule,
             PyCone => Cone,
-            PyCylinder => Cylinder,
-            PyConvexBase => Convex
+            PyCylinder => Cylinder
         );
         Err(PyRuntimeError::new_err("Unsupported geometric shape"))
     }

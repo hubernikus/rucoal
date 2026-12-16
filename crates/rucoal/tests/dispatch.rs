@@ -5,12 +5,14 @@
 mod tests {
     use rucoal::Error;
     use rucoal::bv::aabb::Aabb;
+    use rucoal::bv::obbrss::Obbrss;
     use rucoal::bvh::AnyBvhModel;
     use rucoal::collision::{
         AnyGeometryRef, CollisionGeometry, CollisionGeometryRef, CollisionObject, CollisionRequest,
         CollisionRequestFlag, CollisionResult, ComputeCollision, ComputeDistance, DistanceRequest,
         DistanceResult, NodeType, collide, collide_objects, distance, distance_objects,
     };
+    use rucoal::hfield::HeightField;
     use rucoal::math::{GjkInitialGuess, Matrix3s, Transform3s, Triangle, Vec3s};
     use rucoal::shape::convex::Convex;
     use rucoal::shape::{
@@ -251,6 +253,57 @@ mod tests {
             err.to_string(),
             "Distance function between node type GEOM_SPHERE and node type BV_KDOP16 is not \
              yet supported."
+        );
+    }
+
+    #[test]
+    fn geometries_without_data_are_rejected() {
+        let sphere = Sphere::new(0.5);
+        let tf = Transform3s::identity();
+        let convex = Convex::new(Arc::new(Vec::new()), Arc::new(Vec::<Triangle>::new())).unwrap();
+        let field = HeightField::<Obbrss>::default();
+        let mut unbuilt = AnyBvhModel::new(NodeType::BvObbrss).unwrap();
+        unbuilt.begin_model(0, 0).unwrap();
+        let v = [Vec3s::zeros(), Vec3s::x(), Vec3s::y()];
+        unbuilt
+            .base_mut()
+            .add_sub_model(&v, &[Triangle::new(0, 1, 2)])
+            .unwrap();
+        let geometries: [AnyGeometryRef<'_>; 3] =
+            [(&convex.base).into(), (&field).into(), (&unbuilt).into()];
+        for g in geometries {
+            let Some(msg) = g.missing_data() else {
+                panic!("{:?} has data", g.node_type());
+            };
+            let mut collision_request = CollisionRequest::default();
+            let mut distance_request = DistanceRequest::default();
+            for (a, b) in [(g, (&sphere).into()), ((&sphere).into(), g)] {
+                let err = Error::InvalidArgument(msg);
+                let mut collision_result = CollisionResult::default();
+                assert_eq!(
+                    collide(
+                        a,
+                        &tf,
+                        b,
+                        &tf,
+                        &mut collision_request,
+                        &mut collision_result
+                    ),
+                    Err(err.clone())
+                );
+                let mut distance_result = DistanceResult::default();
+                assert_eq!(
+                    distance(a, &tf, b, &tf, &mut distance_request, &mut distance_result),
+                    Err(err)
+                );
+                assert!(ComputeCollision::new(a, b).is_err());
+                assert!(ComputeDistance::new(a, b).is_err());
+            }
+        }
+        assert_eq!(AnyGeometryRef::from(&sphere).missing_data(), None);
+        assert_eq!(
+            AnyGeometryRef::from(&cube(NodeType::BvObb)).missing_data(),
+            None
         );
     }
 
