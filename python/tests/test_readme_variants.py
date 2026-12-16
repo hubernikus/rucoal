@@ -1,0 +1,48 @@
+"""scripts/readme_variants.py drops the other language's blocks and rejects broken markers."""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+_spec = importlib.util.spec_from_file_location(
+    "readme_variants", Path(__file__).parents[2] / "scripts" / "readme_variants.py"
+)
+assert _spec is not None
+assert _spec.loader is not None
+readme_variants = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(readme_variants)
+
+TEXT = """# t
+
+<!-- rust-only -->
+cargo
+<!-- /rust-only -->
+
+<!-- python-only -->
+pip
+<!-- /python-only -->
+
+<!-- --8<-- [start:overview] -->
+both
+"""
+
+
+def test_drops_tagged_blocks_and_markers() -> None:
+    """A variant keeps the content of its own blocks and drops every marker line."""
+    out = readme_variants.variant(TEXT, {"python-only"})
+    assert out == readme_variants.HEADER + "# t\n\ncargo\n\nboth\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<!-- rust-only -->\n",
+        "<!-- /rust-only -->\n",
+        "<!-- rust-only -->\n<!-- python-only -->\n<!-- /python-only -->\n<!-- /rust-only -->\n",
+    ],
+)
+def test_rejects_broken_markers(text: str) -> None:
+    """Unclosed, unopened and nested markers fail instead of leaking a block."""
+    with pytest.raises(ValueError, match="marker"):
+        readme_variants.variant(text, set())

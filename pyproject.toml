@@ -8,7 +8,7 @@ description = "RUst COllision Avoidance Library (RUCOAL): collision detection an
 license = "BSD-3-Clause"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES"]
 requires-python = ">=3.12"
-readme = "README.md"
+readme = "python/README.md"
 dependencies = ["numpy"]
 dynamic = ["version"]
 
@@ -53,7 +53,7 @@ ignore = [
     "INP001", # standalone generator scripts, not a package
     "FBT003", # the reference's Python API takes its boolean arguments positionally
 ]
-"bench/*.py" = [
+"{bench,scripts}/*.py" = [
     "INP001", # standalone script, not a package
 ]
 "{examples,docs/render}/*.py" = [
@@ -66,7 +66,7 @@ ignore = [
 ]
 
 [tool.ty.src]
-include = ["python", "bench", "examples"]
+include = ["python", "bench", "examples", "scripts"]
 
 [tool.ty.terminal]
 error-on-warning = true
