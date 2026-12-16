@@ -376,7 +376,7 @@ mod tests {
         let mut res = DistanceResult::default();
         assert!(matches!(
             distance(&e, &tf, &c, &near, &mut req, &mut res),
-            Err(Error::InvalidArgument(_))
+            Err(Error::Runtime(_))
         ));
         let (mut de, mut dc) = (CollisionGeometry::default(), CollisionGeometry::default());
         de.compute_local_aabb((&e).into()).unwrap();

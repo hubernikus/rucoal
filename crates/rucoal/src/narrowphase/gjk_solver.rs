@@ -197,7 +197,7 @@ impl GjkSolver {
     /// The statuses of `self.gjk` and `self.epa` tell what happened.
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] for [`GjkInitialGuess::BoundingVolumeGuess`] without
+    /// [`Error::Runtime`] for [`GjkInitialGuess::BoundingVolumeGuess`] without
     /// [`Self::aabb_local_centers`], or with a triangle (moved into the frame of the
     /// other shape, it has no local AABB).
     pub fn shape_distance(
@@ -255,7 +255,7 @@ impl GjkSolver {
                     c1 - (mat3_mul_vec(&md.or1, &c2) + md.ot1)
                 }
                 _ => {
-                    return Err(Error::InvalidArgument(
+                    return Err(Error::Runtime(
                         "computeLocalAABB must have been called on the shapes before using \
                          GJKInitialGuess::BoundingVolumeGuess.",
                     ));

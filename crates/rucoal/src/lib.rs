@@ -31,8 +31,9 @@ pub enum Error {
         /// Node type of the second geometry.
         node_type2: NodeType,
     },
-    /// The operation is not available for this data, such as a bounding volume other
-    /// than an axis-aligned box around a shape with a swept-sphere radius.
+    /// The operation is not available for this data or state, such as a bounding volume
+    /// other than an axis-aligned box around a shape with a swept-sphere radius, or the
+    /// bounding-volume GJK guess before the local boxes are computed.
     Runtime(&'static str),
 }
 

@@ -75,8 +75,8 @@ impl<'a, BV: Bv, S: AsShapeRef + ComputeBv<BV>>
     /// identity.
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] unless `model1` is a triangle mesh, or if the shape's
-    /// volume cannot be computed.
+    /// [`Error::InvalidArgument`] unless `model1` is a triangle mesh; [`Error::Runtime`] if
+    /// the shape's volume cannot be computed.
     #[expect(
         clippy::too_many_arguments,
         reason = "mirrors the setup of the other node types"
@@ -104,8 +104,8 @@ impl<'a, BV: OrientedBv, S: AsShapeRef + ComputeBv<BV>>
     /// Node for `model1` at `tf1` against `model2` at `tf2`.
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] unless `model1` is a triangle mesh, or if the shape's
-    /// volume cannot be computed.
+    /// [`Error::InvalidArgument`] unless `model1` is a triangle mesh; [`Error::Runtime`] if
+    /// the shape's volume cannot be computed.
     pub fn new(
         model1: &'a BvhModel<BV>,
         tf1: &Transform3s,
@@ -297,8 +297,8 @@ impl<'a, BV: Bv, S: AsShapeRef + ComputeBv<BV>> MeshShapeDistanceTraversalNode<'
     /// identity.
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] unless `model1` is a triangle mesh, or if the shape's
-    /// volume cannot be computed.
+    /// [`Error::InvalidArgument`] unless `model1` is a triangle mesh; [`Error::Runtime`] if
+    /// the shape's volume cannot be computed.
     #[expect(
         clippy::too_many_arguments,
         reason = "mirrors the setup of the other node types"
@@ -326,8 +326,8 @@ impl<'a, BV: OrientedDistanceBv, S: AsShapeRef + ComputeBv<BV>>
     /// Node for `model1` at `tf1` against `model2` at `tf2`.
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] unless `model1` is a triangle mesh, or if the shape's
-    /// volume cannot be computed.
+    /// [`Error::InvalidArgument`] unless `model1` is a triangle mesh; [`Error::Runtime`] if
+    /// the shape's volume cannot be computed.
     pub fn new(
         model1: &'a BvhModel<BV>,
         tf1: &Transform3s,

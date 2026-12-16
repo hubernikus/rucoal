@@ -103,3 +103,16 @@ def test_errors() -> None:
     box.setSweptSphereRadius(0.1)
     with pytest.raises(RuntimeError, match="Swept-sphere radius not yet supported"):
         rucoal.collide(tetra(), tf, box, tf, rucoal.CollisionRequest(), rucoal.CollisionResult())
+
+
+def test_bounding_volume_guess_needs_local_boxes() -> None:
+    """The bounding-volume guess before computeLocalAABB raises RuntimeError."""
+    req = rucoal.DistanceRequest()
+    req.gjk_initial_guess = rucoal.GJKInitialGuess.BoundingVolumeGuess
+    e, c = rucoal.Ellipsoid(0.3, 0.4, 0.5), rucoal.Cylinder(0.3, 0.6)
+    with pytest.raises(RuntimeError, match="computeLocalAABB must have been called"):
+        rucoal.distance(e, rucoal.Transform3s(), c, at(2.0), req, rucoal.DistanceResult())
+    e.computeLocalAABB()
+    c.computeLocalAABB()
+    d = rucoal.distance(e, rucoal.Transform3s(), c, at(2.0), req, rucoal.DistanceResult())
+    assert d == pytest.approx(1.4)
