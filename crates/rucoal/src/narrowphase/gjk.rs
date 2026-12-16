@@ -5,6 +5,8 @@
 //! finds the shapes in collision, EPA expands its simplex into a polytope to find
 //! the penetration depth and normal. All computations are in the frame of shape0.
 
+use std::cell::Cell;
+
 use crate::math::tools::triple;
 use crate::math::{
     GjkConvergenceCriterion, GjkConvergenceCriterionType, GjkVariant, SupportFuncGuess, Vec3s,
@@ -1039,6 +1041,21 @@ fn bind(fc: &mut [SimplexFace], fa: usize, ea: usize, fb: usize, eb: usize) {
     fc[fb].adjacent_faces[eb] = fa;
 }
 
+/// Vertex and face storage of an EPA no longer used.
+type Storage = (Vec<SimplexV>, Vec<SimplexFace>);
+
+/// Largest face storage kept for reuse, that of 1024 iterations (about 0.4 MB with its
+/// vertices), so a single query with a huge iteration limit does not pin its storage to
+/// the thread.
+const SPARE_STORAGE_MAX_FACES: usize = 2 * 1024 + 4;
+
+thread_local! {
+    /// Storage of the last EPA dropped on this thread. Every query builds its own solver,
+    /// and filling fresh storage cost about as much as a short EPA run. A run overwrites
+    /// every entry it reads, so leftover contents do not change results.
+    static SPARE_STORAGE: Cell<Storage> = const { Cell::new((Vec::new(), Vec::new())) };
+}
+
 /// EPA algorithm.
 #[derive(Clone, Debug)]
 pub struct Epa {
@@ -1058,12 +1075,30 @@ pub struct Epa {
     sv_store: Vec<SimplexV>,
     fc_store: Vec<SimplexFace>,
     hull: SimplexFaceList,
+    /// Faces returned by the hull, reused first, newest first.
     stock: SimplexFaceList,
+    /// Faces from this index on were never used since the last reset; together with
+    /// `stock` they form the free faces, without linking them all up front.
+    fresh_face: usize,
     num_vertices: usize,
     iterations: usize,
-    /// Whether the storage is sized and the stock filled for the last reset; deferred
+    /// Whether the storage is sized for the last reset; deferred
     /// to the first run, as most solvers never need EPA.
     storage_ready: bool,
+}
+
+impl Drop for Epa {
+    fn drop(&mut self) {
+        if self.fc_store.capacity() == 0 || self.fc_store.capacity() > SPARE_STORAGE_MAX_FACES {
+            return;
+        }
+        let storage = (
+            std::mem::take(&mut self.sv_store),
+            std::mem::take(&mut self.fc_store),
+        );
+        // Fails only while the thread exits, when the storage is freed instead.
+        let _ = SPARE_STORAGE.try_with(|spare| spare.set(storage));
+    }
 }
 
 impl Epa {
@@ -1084,6 +1119,7 @@ impl Epa {
             fc_store: Vec::new(),
             hull: SimplexFaceList::default(),
             stock: SimplexFaceList::default(),
+            fresh_face: 0,
             num_vertices: 0,
             iterations: 0,
             storage_ready: false,
@@ -1148,35 +1184,49 @@ impl Epa {
         self.hull = SimplexFaceList::default();
         self.num_vertices = 0;
         self.stock = SimplexFaceList::default();
+        self.fresh_face = 0;
         self.iterations = 0;
         self.storage_ready = false;
     }
 
-    /// Sizes the storage and fills the stock, once per reset.
+    /// Sizes the storage, once per reset; storage never sized before is taken from the
+    /// last EPA dropped on this thread.
     fn prepare_storage(&mut self) {
         if self.storage_ready {
             return;
         }
         self.storage_ready = true;
+        if self.fc_store.capacity() == 0 && self.sv_store.capacity() == 0 {
+            // Fails only while the thread exits, when fresh storage is allocated instead.
+            (self.sv_store, self.fc_store) = SPARE_STORAGE.try_with(Cell::take).unwrap_or_default();
+        }
         self.sv_store
             .resize(self.get_num_max_vertices(), SimplexV::default());
         self.fc_store
             .resize(self.get_num_max_faces(), SimplexFace::default());
-        // Reverse order, so the stock shrinks from one end as the hull grows.
-        let n = self.fc_store.len();
-        for i in 0..n {
-            self.stock.append(&mut self.fc_store, n - i - 1);
+    }
+
+    /// Takes a free face: the last one returned, else the lowest never used.
+    fn take_face(&mut self) -> Option<usize> {
+        if let Some(face) = self.stock.root {
+            self.stock.remove(&mut self.fc_store, face);
+            return Some(face);
         }
+        let face = self.fresh_face;
+        if face < self.fc_store.len() {
+            self.fresh_face += 1;
+            return Some(face);
+        }
+        None
     }
 
     /// Adds face `a b c` to the polytope; flags it ignored if the origin does not
     /// project inside it.
     fn new_face(&mut self, id_a: usize, id_b: usize, id_c: usize, force: bool) -> Option<usize> {
-        let Some(face) = self.stock.root else {
+        let Some(face) = self.take_face() else {
             self.status = EpaStatus::OutOfFaces;
             return None;
         };
-        self.stock.remove(&mut self.fc_store, face);
         self.hull.append(&mut self.fc_store, face);
         let (a, b, c) = (
             self.sv_store[id_a].w,
@@ -1586,6 +1636,54 @@ mod tests {
     }
 
     #[test]
+    fn epa_reuses_storage_of_dropped_epa() {
+        let b = Box::new(1.0, 1.0, 1.0);
+        let tf = Transform3s::from_translation(Vec3s::new(0.8, 0.1, 0.05));
+        let mut md = MinkowskiDiff::new(
+            ShapeRef::Box(&b),
+            ShapeRef::Box(&b),
+            &Transform3s::identity(),
+            &tf,
+            SupportOptions::NoSweptSphere,
+        );
+        let guess = Vec3s::x();
+        let mut run = |max_iterations: usize| {
+            let mut gjk = Gjk::new(128, 1e-6);
+            gjk.evaluate(&mut md, &guess, &SupportFuncGuess::zeros());
+            let mut epa = Epa::new(max_iterations, 1e-6);
+            epa.evaluate(&mut gjk, &mut md, &-guess);
+            let storage = epa.fc_store.as_ptr();
+            (
+                (epa.status, epa.depth, epa.normal, epa.result.clone()),
+                storage,
+            )
+        };
+        let (first, storage) = run(64);
+        let (second, reused) = run(64);
+        assert_eq!(first, second);
+        assert_eq!(storage, reused);
+        let (fewer, _) = run(1);
+        let (again, _) = run(64);
+        assert_eq!(first, again);
+        assert_ne!(first.0, fewer.0);
+    }
+
+    #[test]
+    fn take_face_reuses_returned_faces_first() {
+        let mut epa = Epa::new(1, 1e-6);
+        epa.prepare_storage();
+        let take = |n: usize, epa: &mut Epa| (0..n).map(|_| epa.take_face()).collect::<Vec<_>>();
+        assert_eq!(take(3, &mut epa), [Some(0), Some(1), Some(2)]);
+        epa.stock.append(&mut epa.fc_store, 1);
+        epa.stock.append(&mut epa.fc_store, 0);
+        let rest = [Some(0), Some(1), Some(3), Some(4), Some(5), None];
+        assert_eq!(take(6, &mut epa), rest);
+        epa.reset(1, 1e-6);
+        epa.prepare_storage();
+        assert_eq!(epa.take_face(), Some(0));
+    }
+
+    #[test]
     fn epa_storage_deferred_to_run() {
         let b = Box::new(1.0, 1.0, 1.0);
         let tf = Transform3s::from_translation(Vec3s::new(0.8, 0.1, 0.05));
@@ -1615,5 +1713,97 @@ mod tests {
         }
         assert_eq!(runs[0], runs[1]);
         assert_eq!(runs[0], runs[3]);
+    }
+
+    /// Depth of two penetrating boxes found by a fresh solver with `max_iterations`.
+    fn box_penetration_depth(max_iterations: usize) -> f64 {
+        let b = Box::new(1.0, 1.0, 1.0);
+        let tf = Transform3s::from_translation(Vec3s::new(0.8, 0.1, 0.05));
+        let mut md = MinkowskiDiff::new(
+            ShapeRef::Box(&b),
+            ShapeRef::Box(&b),
+            &Transform3s::identity(),
+            &tf,
+            SupportOptions::NoSweptSphere,
+        );
+        let mut gjk = Gjk::new(128, 1e-6);
+        gjk.evaluate(&mut md, &Vec3s::x(), &SupportFuncGuess::zeros());
+        let mut epa = Epa::new(max_iterations, 1e-6);
+        epa.evaluate(&mut gjk, &mut md, &-Vec3s::x());
+        epa.depth
+    }
+
+    #[test]
+    fn epa_runs_while_thread_storage_is_destroyed() {
+        struct QueryOnExit;
+        impl Drop for QueryOnExit {
+            fn drop(&mut self) {
+                assert!((box_penetration_depth(64) - 0.2).abs() < 1e-6);
+            }
+        }
+        thread_local! {
+            static QUERY_ON_EXIT: QueryOnExit = const { QueryOnExit };
+        }
+        // Registered before the spare storage, so destroyed after it on this platform.
+        let thread = std::thread::spawn(|| {
+            QUERY_ON_EXIT.with(|_| ());
+            box_penetration_depth(64);
+        });
+        assert!(thread.join().is_ok());
+    }
+
+    #[test]
+    fn epa_keeps_only_bounded_storage_for_reuse() {
+        let spare_faces = || {
+            SPARE_STORAGE.with(|spare| {
+                let storage = spare.take();
+                let faces = storage.1.capacity();
+                spare.set(storage);
+                faces
+            })
+        };
+        let depth = box_penetration_depth(64);
+        assert_eq!(spare_faces(), 2 * 64 + 4);
+        assert_eq!(box_penetration_depth(100_000), depth);
+        assert_eq!(spare_faces(), 0);
+        let largest = (SPARE_STORAGE_MAX_FACES - 4) / 2;
+        assert_eq!(box_penetration_depth(largest), depth);
+        assert_eq!(spare_faces(), SPARE_STORAGE_MAX_FACES);
+        assert_eq!(box_penetration_depth(largest + 1), depth);
+        assert_eq!(spare_faces(), 0);
+        assert_eq!(box_penetration_depth(64), depth);
+        assert_eq!(spare_faces(), 2 * 64 + 4);
+    }
+
+    #[test]
+    fn take_face_matches_prefilled_stock_in_any_sequence() {
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            usize::try_from(seed % u64::try_from(n).unwrap_or(1)).unwrap_or(0)
+        };
+        for max_iterations in [0, 1, 5, 20] {
+            let mut epa = Epa::new(max_iterations, 1e-6);
+            for _ in 0..3 {
+                epa.reset(max_iterations, 1e-6);
+                epa.prepare_storage();
+                // Every face linked up front, lowest on top, returned faces pushed on top.
+                let mut stock: Vec<usize> = (0..epa.get_num_max_faces()).rev().collect();
+                let mut taken = Vec::new();
+                for _ in 0..200 {
+                    if taken.is_empty() || next(3) > 0 {
+                        let face = epa.take_face();
+                        assert_eq!(face, stock.pop());
+                        taken.extend(face);
+                    } else {
+                        let face = taken.swap_remove(next(taken.len()));
+                        epa.stock.append(&mut epa.fc_store, face);
+                        stock.push(face);
+                    }
+                }
+            }
+        }
     }
 }
