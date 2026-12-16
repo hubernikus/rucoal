@@ -3,8 +3,8 @@
 
 use crate::Error;
 use crate::collision::{
-    CollisionRequest, CollisionResult, Contact, DistanceRequest, DistanceResult, NONE,
-    update_distance_lower_bound_from_leaf,
+    AnyGeometryRef, CollisionRequest, CollisionResult, Contact, DistanceRequest, DistanceResult,
+    NONE, update_distance_lower_bound_from_leaf,
 };
 use crate::math::{Transform3s, Vec3s};
 use crate::narrowphase::distance::{
@@ -232,6 +232,7 @@ pub fn shape_shape_distance(
 ///
 /// For pairs with a closed form, `result` is overwritten; for the others it is updated
 /// only if the new distance is smaller, and left alone if it already shows a collision.
+/// Whenever `result` is written, it records both shapes.
 ///
 /// # Errors
 /// The errors of [`GjkSolver::shape_distance`].
@@ -245,6 +246,8 @@ pub fn shape_shape_distance_query(
     result: &mut DistanceResult,
 ) -> Result<f64, Error> {
     if let Some((distance, p1, p2, normal)) = analytic_distance(s1, tf1, s2, tf2, solver) {
+        result.o1 = Some(AnyGeometryRef::Shape(s1).id());
+        result.o2 = Some(AnyGeometryRef::Shape(s2).id());
         result.b1 = NONE;
         result.b2 = NONE;
         result.min_distance = distance;
@@ -256,6 +259,10 @@ pub fn shape_shape_distance_query(
         return Ok(result.min_distance);
     }
     let d = shape_shape_distance(s1, tf1, s2, tf2, solver, request.enable_signed_distance)?;
+    if result.min_distance > d.distance {
+        result.o1 = Some(AnyGeometryRef::Shape(s1).id());
+        result.o2 = Some(AnyGeometryRef::Shape(s2).id());
+    }
     result.update_with_points(d.distance, NONE, NONE, d.p1, d.p2, d.normal);
     Ok(d.distance)
 }

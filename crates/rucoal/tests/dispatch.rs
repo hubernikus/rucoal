@@ -297,6 +297,37 @@ mod tests {
     }
 
     #[test]
+    fn reused_distance_result_records_the_writing_pair() {
+        let (a, b, c, d) = (
+            Sphere::new(0.5),
+            Sphere::new(0.5),
+            Sphere::new(0.5),
+            Sphere::new(0.5),
+        );
+        let tf1 = Transform3s::identity();
+        let tf2 = Transform3s::from_translation(Vec3s::new(2.0, 0.0, 0.0));
+        let mut req = DistanceRequest::default();
+        let mut res = DistanceResult::default();
+        let id = |s: &Sphere| Some(AnyGeometryRef::from(s).id());
+        distance(&a, &tf1, &b, &tf2, &mut req, &mut res).unwrap();
+        // The closed form writes the same numbers, yet the result names the new pair.
+        distance(&c, &tf1, &d, &tf2, &mut req, &mut res).unwrap();
+        assert_eq!((res.o1, res.o2), (id(&c), id(&d)));
+
+        // A mesh query that finds no smaller distance keeps the recorded pair.
+        let mesh = cube(NodeType::BvObbrss);
+        let far = Transform3s::from_translation(Vec3s::new(5.0, 0.0, 0.0));
+        distance(&mesh, &far, &a, &tf1, &mut req, &mut res).unwrap();
+        assert_eq!((res.o1, res.o2), (id(&c), id(&d)));
+        res.clear();
+        distance(&mesh, &far, &a, &tf1, &mut req, &mut res).unwrap();
+        assert_eq!(
+            (res.o1, res.o2),
+            (Some(AnyGeometryRef::from(&mesh).id()), id(&a))
+        );
+    }
+
+    #[test]
     fn request_checks_and_guess_caching() {
         let (a, b) = (Sphere::new(0.5), Box::new(1.0, 1.0, 1.0));
         let tf = Transform3s::identity();

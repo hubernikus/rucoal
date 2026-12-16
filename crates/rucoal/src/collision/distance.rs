@@ -71,22 +71,9 @@ where
     })
 }
 
-/// Bit patterns of the distance data, to tell whether a query wrote the result.
-fn distance_bits(r: &DistanceResult) -> [u64; 12] {
-    let [p1, p2] = r.nearest_points;
-    let mut bits = [0; 12];
-    let values = [r.min_distance, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z];
-    let normal = [r.normal.x, r.normal.y, r.normal.z];
-    for (b, v) in bits.iter_mut().zip(values.iter().chain(&normal)) {
-        *b = v.to_bits();
-    }
-    bits[10] = u64::from(r.b1.cast_unsigned());
-    bits[11] = u64::from(r.b2.cast_unsigned());
-    bits
-}
-
 /// Distance of `o1` and `o2` in this order; if it writes the result, the result records
-/// both geometries.
+/// both geometries. Shape pairs record them themselves; a mesh query writes only through
+/// updates, which lower the distance.
 fn dispatch(
     o1: CollisionGeometryRef<'_>,
     tf1: &Transform3s,
@@ -97,7 +84,7 @@ fn dispatch(
     result: &mut DistanceResult,
 ) -> Result<f64, Error> {
     use AnyGeometryRef as G;
-    let before = distance_bits(result);
+    let before = result.min_distance;
     solver.aabb_local_centers = None;
     let res = match (o1.geometry, o2.geometry) {
         (G::Shape(s1), G::Shape(s2))
@@ -137,7 +124,7 @@ fn dispatch(
         node_type1: o1.geometry.node_type(),
         node_type2: o2.geometry.node_type(),
     })??;
-    if distance_bits(result) != before {
+    if result.min_distance < before {
         result.o1 = Some(o1.geometry.id());
         result.o2 = Some(o2.geometry.id());
     }
