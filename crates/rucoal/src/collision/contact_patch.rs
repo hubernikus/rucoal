@@ -441,8 +441,12 @@ fn check_pair(o1: AnyGeometryRef<'_>, o2: AnyGeometryRef<'_>) -> Result<bool, Er
     if ok {
         Ok(swap)
     } else {
-        Err(Error::UnsupportedPair {
-            query: "Contact patch",
+        Err(Error::UnsupportedContactPatchPair {
+            lead: if swap {
+                "Computing contact patches"
+            } else {
+                "Contact patch computation"
+            },
             node_type1: n1,
             node_type2: n2,
         })
@@ -613,7 +617,8 @@ fn run(
 /// the contact point.
 ///
 /// # Errors
-/// [`Error::UnsupportedPair`] for a pair of types without a contact patch query.
+/// [`Error::UnsupportedContactPatchPair`] for a pair of types without a contact patch
+/// query.
 pub fn compute_contact_patch<'a, 'b>(
     o1: impl Into<CollisionGeometryRef<'a>>,
     tf1: &Transform3s,
@@ -689,7 +694,7 @@ impl<'a> ComputeContactPatch<'a> {
     ) -> Result<Self, Error> {
         let (o1, o2) = (o1.into().geometry, o2.into().geometry);
         let swap_geoms = check_pair(o1, o2).map_err(|e| match e {
-            Error::UnsupportedPair {
+            Error::UnsupportedContactPatchPair {
                 node_type1,
                 node_type2,
                 ..
@@ -901,9 +906,30 @@ mod tests {
             &mut ContactPatchResult::default(),
         )
         .unwrap_err();
-        assert!(
-            err.to_string()
-                .starts_with("Contact patch function between node type")
+        assert_eq!(
+            err.to_string(),
+            "Computing contact patches between node type GEOM_TRIANGLE and node type \
+             BV_OBBRSS is not yet supported."
+        );
+        let err = compute_contact_patch(
+            &m,
+            &Transform3s::identity(),
+            &t,
+            &Transform3s::identity(),
+            &res,
+            &ContactPatchRequest::default(),
+            &mut ContactPatchResult::default(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Contact patch computation between node type BV_OBBRSS and node type \
+             GEOM_TRIANGLE is not yet supported."
+        );
+        assert_eq!(
+            ComputeContactPatch::new(&t, &m).unwrap_err().to_string(),
+            "Collision function between node type GEOM_TRIANGLE and node type BV_OBBRSS \
+             is not yet supported."
         );
         assert!(ComputeContactPatch::new(&m, &t).is_err());
         assert!(ComputeContactPatch::new(&b, &m).is_ok());

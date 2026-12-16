@@ -271,3 +271,27 @@ def test_grid_face_on_halfspace(impl: ModuleType, order: int, angle_rad: float) 
         tf1 = transform(m, rot(2, angle_rad), np.array([0.0, 0.0, -0.01]))
         rows.append(run_patches(m, g1, tf1, g2, m.Transform3s(), functor=False))
     compare(*rows, pair_tol("Convex", "Halfspace", REF.CollisionRequest()), f"order {order}")
+
+
+def unsupported_messages(m: ModuleType) -> list[str]:
+    """Error messages of a triangle and a mesh in both orders, as function and functor."""
+    tri, model = SHAPES["TriangleP"](m), mesh(m)
+    cres = m.CollisionResult()
+    cres.addContact(m.Contact())
+    preq = m.ContactPatchRequest()
+    pres = m.ContactPatchResult(preq)
+    messages = []
+    for g1, g2 in [(tri, model), (model, tri)]:
+        with pytest.raises(ValueError, match="not yet supported") as err:
+            m.computeContactPatch(g1, m.Transform3s(), g2, m.Transform3s(), cres, preq, pres)
+        messages.append(str(err.value))
+        with pytest.raises(ValueError, match="not yet supported") as err:
+            m.ComputeContactPatch(g1, g2)
+        messages.append(str(err.value))
+    return messages
+
+
+def test_unsupported_pair_messages(impl: ModuleType) -> None:
+    """The messages name the query and node types as coal's do."""
+    for ref, got in zip(unsupported_messages(REF), unsupported_messages(impl), strict=True):
+        assert got in ref

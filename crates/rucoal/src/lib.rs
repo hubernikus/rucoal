@@ -32,6 +32,17 @@ pub enum Error {
         /// Node type of the second geometry.
         node_type2: NodeType,
     },
+    /// No contact patch query exists between the two node types; an invalid argument like
+    /// [`Error::InvalidArgument`].
+    UnsupportedContactPatchPair {
+        /// Start of the message: `"Contact patch computation"`, or `"Computing contact
+        /// patches"` for a shape before a mesh or height field.
+        lead: &'static str,
+        /// Node type of the first geometry.
+        node_type1: NodeType,
+        /// Node type of the second geometry.
+        node_type2: NodeType,
+    },
     /// The operation is not available for this data or state, such as a bounding volume
     /// other than an axis-aligned box around a shape with a swept-sphere radius, or the
     /// bounding-volume GJK guess before the local boxes are computed.
@@ -49,6 +60,16 @@ impl fmt::Display for Error {
             } => write!(
                 f,
                 "{query} function between node type {} and node type {} is not yet supported.",
+                node_type1.name(),
+                node_type2.name()
+            ),
+            Self::UnsupportedContactPatchPair {
+                lead,
+                node_type1,
+                node_type2,
+            } => write!(
+                f,
+                "{lead} between node type {} and node type {} is not yet supported.",
                 node_type1.name(),
                 node_type2.name()
             ),
