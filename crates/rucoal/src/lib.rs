@@ -2,6 +2,31 @@
 //!
 //! All lengths are in metres.
 
+/// Implements `Serialize` and `Deserialize` for `$ty`, which derives them with
+/// `serde(remote = "Self")`. Deserializing rejects a value `$check` finds inconsistent,
+/// such as an index past the end of the array it indexes, so loaded data never makes a
+/// later query read out of bounds.
+#[cfg(feature = "serde")]
+macro_rules! serde_checked {
+    ($ty:ident $(<$g:ident $(: $bound:path)?>)?, $check:ident) => {
+        impl$(<$g: serde::Serialize>)? serde::Serialize for $ty$(<$g>)? {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                Self::serialize(self, s)
+            }
+        }
+
+        impl<'de $(, $g: serde::Deserialize<'de> $(+ $bound)?)?> serde::Deserialize<'de>
+            for $ty$(<$g>)?
+        {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                let value = Self::deserialize(d)?;
+                value.$check().map_err(serde::de::Error::custom)?;
+                Ok(value)
+            }
+        }
+    };
+}
+
 pub mod broadphase;
 pub mod bv;
 pub mod bvh;

@@ -136,12 +136,17 @@ impl HeightFieldBv for Obbrss {
 /// down; column `j` at the `j`-th entry of the x grid, which runs from `-x_dim/2` up. Each
 /// cell is a solid from `min_height` up to the elevations of its four corners.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(remote = "Self")
+)]
 pub struct HeightField<BV> {
     /// Local bounding box and occupancy.
     pub base: CollisionGeometry,
     x_dim: f64,
     y_dim: f64,
+    #[cfg_attr(feature = "serde", serde(deserialize_with = "heights"))]
     heights: MatrixXs,
     min_height: f64,
     max_height: f64,
@@ -167,6 +172,45 @@ impl<BV: HeightFieldBv> Default for HeightField<BV> {
             bvs: Vec::new(),
             num_bvs: 0,
         }
+    }
+}
+
+#[cfg(feature = "serde")]
+serde_checked!(HeightField<BV>, check);
+
+/// Loads the heights, rejecting a size whose number of elements overflows or differs
+/// from the data's, before the matrix is built.
+#[cfg(feature = "serde")]
+fn heights<'de, D: serde::Deserializer<'de>>(d: D) -> Result<MatrixXs, D::Error> {
+    let (data, nrows, ncols): (Vec<f64>, usize, usize) = serde::Deserialize::deserialize(d)?;
+    if nrows.checked_mul(ncols) != Some(data.len()) {
+        return Err(serde::de::Error::custom(
+            "the heights differ from their size",
+        ));
+    }
+    Ok(MatrixXs::from_vec(nrows, ncols, data))
+}
+
+impl<BV> HeightField<BV> {
+    /// Whether the grids match the heights and the nodes form a tree of blocks of cells:
+    /// children follow their parent, and every block lies inside the grid.
+    fn check(&self) -> Result<(), &'static str> {
+        let (ny, nx) = self.heights.shape();
+        let num_bvs = self.num_bvs as usize;
+        if self.x_grid.len() != nx || self.y_grid.len() != ny || num_bvs > self.bvs.len() {
+            return Err("the grids or nodes do not fit the heights");
+        }
+        let inside = |id: usize, size: usize, n: usize| {
+            size > 0 && id.checked_add(size).is_some_and(|end| end < n)
+        };
+        for (i, node) in self.bvs[..num_bvs].iter().enumerate() {
+            let n = node.base;
+            let children_fit = n.is_leaf() || n.left_child() > i && n.left_child() < num_bvs - 1;
+            if !children_fit || !inside(n.x_id, n.x_size, nx) || !inside(n.y_id, n.y_size, ny) {
+                return Err("a node indexes a missing node or cell");
+            }
+        }
+        Ok(())
     }
 }
 
@@ -584,5 +628,32 @@ mod tests {
     fn lin_spaced_matches_end_points() {
         assert_eq!(lin_spaced(3, 1.0, -0.5).as_slice(), &[1.0, 0.25, -0.5]);
         assert_eq!(lin_spaced(3, -0.5, 1.0).as_slice(), &[-0.5, 0.25, 1.0]);
+    }
+
+    /// Whether a height field with `corrupt` applied fails to deserialize.
+    #[cfg(feature = "serde")]
+    fn rejected(corrupt: impl FnOnce(&mut HeightField<Aabb>)) -> bool {
+        let mut hf = HeightField::<Aabb>::new(2.0, 1.0, &grid(), -0.1).unwrap();
+        corrupt(&mut hf);
+        let state = rmp_serde::to_vec(&hf).unwrap();
+        rmp_serde::from_slice::<HeightField<Aabb>>(&state).is_err()
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn deserialize_rejects_bad_indices() {
+        assert!(!rejected(|_| {}));
+        assert!(rejected(|hf| hf.bvs[0].base.first_child = 0));
+        assert!(rejected(
+            |hf| hf.bvs[0].base.first_child = hf.num_bvs as usize - 1
+        ));
+        assert!(rejected(|hf| hf.bvs[0].base.x_size = 4));
+        assert!(rejected(|hf| hf.bvs[0].base.y_id = usize::MAX));
+        assert!(rejected(|hf| hf.num_bvs += 1));
+        assert!(rejected(|hf| hf.x_grid = VecXs::zeros(3)));
+        // Rows and columns whose product overflows to the number of heights.
+        let state = rmp_serde::to_vec(&(Vec::<f64>::new(), 1_usize << 32, 1_usize << 32)).unwrap();
+        let mut d = rmp_serde::Deserializer::from_read_ref(&state);
+        assert!(heights(&mut d).is_err());
     }
 }
