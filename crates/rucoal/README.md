@@ -10,8 +10,16 @@ The API may still change between minor versions.
 
 Documentation: <https://hubernikus.github.io/rucoal/>
 
-![Distance and penetration between a box and a capsule](https://github.com/hubernikus/rucoal/releases/latest/download/distance.gif)
-![Contacts between a torus mesh and a terrain mesh](https://github.com/hubernikus/rucoal/releases/latest/download/mesh_contacts.gif)
+Source code, building from source and issue tracker: <https://github.com/hubernikus/rucoal>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/hubernikus/rucoal/releases/latest/download/distance-crates-dark.gif">
+  <img alt="Distance and penetration between a box and a capsule" src="https://github.com/hubernikus/rucoal/releases/latest/download/distance-light.gif">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/hubernikus/rucoal/releases/latest/download/mesh_contacts-crates-dark.gif">
+  <img alt="Contacts between a torus mesh and a terrain mesh" src="https://github.com/hubernikus/rucoal/releases/latest/download/mesh_contacts-light.gif">
+</picture>
 
 ## Overview
 

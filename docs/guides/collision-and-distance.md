@@ -1,6 +1,7 @@
 # Collision and distance
 
-![Distance and penetration between a box and a capsule](../media/distance.gif)
+![Distance and penetration between a box and a capsule](../media/distance-light.gif#only-light)
+![Distance and penetration between a box and a capsule](../media/distance-docs-dark.gif#only-dark)
 
 Two queries work on any supported pair of geometries, each placed by a transform:
 

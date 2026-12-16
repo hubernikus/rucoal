@@ -1,5 +1,4 @@
 # Docs-only tools for `make media` and `make docs`, installed into their own venv.
-imageio-ffmpeg==0.8.2
 matplotlib==3.11.2
 mkdocs==1.6.1
 mkdocs-material==9.8.2

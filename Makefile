@@ -66,8 +66,8 @@ $(DOCS_VENV)/.installed: docs/requirements.txt
 	$(DOCS_VENV)/bin/pip install -q -r docs/requirements.txt
 	touch $@
 
-# Renders docs/media and checks it; fails on a missing, oversized, blank, clipped or
-# non-deterministic animation.
+# Renders docs/media and checks it; fails on a missing, unused, oversized, blank, clipped,
+# off-colour, non-deterministic or not seamlessly looping animation.
 media: $(DOCS_VENV)/.installed
 	$(MATURIN_TARGET) maturin develop -q --release --skip-install
 	PYTHONPATH=python $(DOCS_VENV)/bin/python docs/render/render.py docs/media

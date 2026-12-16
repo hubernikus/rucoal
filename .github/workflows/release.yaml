@@ -307,7 +307,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" docs/media/* --repo "$GITHUB_REPOSITORY" --clobber
+        # The 0.1.x READMEs on crates.io and PyPI show distance.gif and mesh_contacts.gif
+        # from releases/latest/download; keep those names as copies of the light variants.
+        run: |
+          mkdir "$RUNNER_TEMP/aliases"
+          for scene in distance mesh_contacts; do
+            cp "docs/media/$scene-light.gif" "$RUNNER_TEMP/aliases/$scene.gif"
+          done
+          gh release upload "$TAG" docs/media/* "$RUNNER_TEMP"/aliases/* --repo "$GITHUB_REPOSITORY" --clobber
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site
