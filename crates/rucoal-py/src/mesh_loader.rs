@@ -1,6 +1,4 @@
 //! Bindings of mesh loading: `MeshLoader` and `CachedMeshLoader`.
-//!
-//! `loadOctree` is missing: the bindings have no octree yet.
 
 use std::path::PathBuf;
 
@@ -10,6 +8,7 @@ use rucoal::mesh_loader::{CachedMeshLoader, Error, MeshLoader};
 
 use crate::bvh::wrap;
 use crate::math::vec3;
+use crate::octree::PyOcTree;
 use crate::shape::PyNodeType;
 
 /// Converts a mesh loading error into a Python `ValueError`.
@@ -34,6 +33,13 @@ impl PyMeshLoader {
     #[pyo3(signature = (filename, scale = [1.0; 3]))]
     fn load(&self, py: Python<'_>, filename: PathBuf, scale: [f64; 3]) -> PyResult<Py<PyAny>> {
         wrap(py, self.0.load(filename, &vec3(scale)).map_err(load_error)?)
+    }
+
+    /// Octree of the `.bt` file at `filename`.
+    #[pyo3(name = "loadOctree")]
+    fn load_octree(&self, py: Python<'_>, filename: PathBuf) -> PyResult<Py<PyOcTree>> {
+        let tree = self.0.load_octree(filename).map_err(load_error)?;
+        Py::new(py, PyOcTree::init(tree))
     }
 }
 

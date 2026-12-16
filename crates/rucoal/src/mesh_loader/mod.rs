@@ -25,6 +25,7 @@ use std::time::SystemTime;
 use crate::bvh::AnyBvhModel;
 use crate::collision::NodeType;
 use crate::math::{Triangle, Vec3s};
+use crate::octree::OcTree;
 use post_process::{Node, Vec3f};
 
 /// Error of mesh loading, raised as `ValueError` in Python.
@@ -188,6 +189,21 @@ impl MeshLoader {
         let _ = model.base_mut().add_sub_model(&tv.vertices, &tv.triangles);
         let _ = model.end_model();
         Ok(model)
+    }
+
+    /// Loads the octree of the `.bt` file at `path`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidArgument`] if the file cannot be read or is no valid octree file.
+    pub fn load_octree(&self, path: impl AsRef<Path>) -> Result<OcTree, Error> {
+        let path = path.as_ref();
+        let fail = |e: &dyn fmt::Display| {
+            Error::InvalidArgument(format!("Cannot load octree {}: {e}", path.display()))
+        };
+        let bytes = std::fs::read(path).map_err(|e| fail(&e))?;
+        let tree = crate::octomap::OcTree::read_binary(&bytes).map_err(|e| fail(&e))?;
+        Ok(OcTree::from_tree(Arc::new(tree)))
     }
 }
 

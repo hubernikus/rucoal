@@ -21,6 +21,7 @@ use crate::bv::PyAabb;
 use crate::bvh::PyBvhModelBase;
 use crate::hfield::{PyHeightFieldAabb, PyHeightFieldObbrss};
 use crate::math::{PyTransform3s, list3, mat3, rows3, vec3};
+use crate::octree::PyOcTree;
 use crate::shape::{
     PyBox, PyCapsule, PyCollisionGeometry, PyCone, PyConvexBase, PyCylinder, PyEllipsoid,
     PyHalfspace, PyNodeType, PyObjectType, PyPlane, PySphere, PyTriangleP,
@@ -631,6 +632,7 @@ pub(crate) enum Geometry<'py> {
     Bvh(PyRef<'py, PyBvhModelBase>),
     HfAabb(PyRef<'py, PyHeightFieldAabb>),
     HfObbrss(PyRef<'py, PyHeightFieldObbrss>),
+    Octree(PyRef<'py, PyOcTree>),
 }
 
 impl<'py> Geometry<'py> {
@@ -656,7 +658,8 @@ impl<'py> Geometry<'py> {
             PyConvexBase => Convex,
             PyBvhModelBase => Bvh,
             PyHeightFieldAabb => HfAabb,
-            PyHeightFieldObbrss => HfObbrss
+            PyHeightFieldObbrss => HfObbrss,
+            PyOcTree => Octree
         );
         Err(PyTypeError::new_err(format!(
             "unsupported geometry {}",
@@ -680,6 +683,7 @@ impl<'py> Geometry<'py> {
             Self::Bvh(g) => (&g.0).into(),
             Self::HfAabb(g) => (&g.0).into(),
             Self::HfObbrss(g) => (&g.0).into(),
+            Self::Octree(g) => (&g.0).into(),
         }
     }
 
@@ -692,10 +696,11 @@ impl<'py> Geometry<'py> {
     }
 }
 
-/// A borrowed geometry with its local box.
+/// A borrowed geometry with its local box and occupancy.
 pub(crate) struct Borrowed<'py> {
     geometry: Geometry<'py>,
     aabb_local: Aabb,
+    uncertain: bool,
 }
 
 impl<'py> Borrowed<'py> {
@@ -705,9 +710,13 @@ impl<'py> Borrowed<'py> {
             Geometry::Bvh(m) => m.0.base().aabb_local,
             _ => obj.cast::<PyCollisionGeometry>()?.borrow().0.aabb_local,
         };
+        let uncertain = obj
+            .cast::<PyCollisionGeometry>()
+            .is_ok_and(|g| g.borrow().0.is_uncertain());
         Ok(Self {
             geometry,
             aabb_local,
+            uncertain,
         })
     }
 
@@ -715,6 +724,7 @@ impl<'py> Borrowed<'py> {
         CollisionGeometryRef {
             geometry: self.geometry.geometry_ref(),
             aabb_local: self.aabb_local,
+            uncertain: self.uncertain,
         }
     }
 }

@@ -42,7 +42,7 @@ mod part2 {
 
 /// The two prisms of the cell of leaf `node`, each with the bits of its faces that can
 /// report contacts.
-fn build_convex_triangles<BV: HeightFieldBv>(
+pub(crate) fn build_convex_triangles<BV: HeightFieldBv>(
     node: &HfNode<BV>,
     model: &HeightField<BV>,
 ) -> Result<[(Convex<Triangle>, i32); 2], Error> {
@@ -186,13 +186,13 @@ fn distance_to_face(
 /// Result of a prism-shape test: distance, witness points on the prism and the shape, the
 /// normal, and the normal of the face the contact was moved onto.
 #[derive(Clone, Copy, Debug)]
-struct PrismContact {
-    distance: f64,
-    c1: Vec3s,
-    c2: Vec3s,
-    normal: Vec3s,
-    face_normal: Vec3s,
-    on_bin_side: bool,
+pub(crate) struct PrismContact {
+    pub(crate) distance: f64,
+    pub(crate) c1: Vec3s,
+    pub(crate) c2: Vec3s,
+    pub(crate) normal: Vec3s,
+    pub(crate) face_normal: Vec3s,
+    pub(crate) on_bin_side: bool,
 }
 
 /// Finds the active face of the prism nearest to the prism witness point; on collision,
@@ -264,8 +264,92 @@ fn bin_correction(
     Ok(())
 }
 
+/// Distance between the prism at `tf1` and `shape` at `tf2`, whose local box has centre
+/// `shape_aabb_center` if computed, with the contact moved onto the prism's active faces;
+/// whether they collide.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the solver, the request, the prism with its faces and the posed shape"
+)]
+fn prism_distance(
+    solver: &mut GjkSolver,
+    request: &CollisionRequest,
+    convex: &Convex<Triangle>,
+    active_faces: i32,
+    tf1: &Transform3s,
+    shape: ShapeRef<'_>,
+    shape_aabb_center: Option<Vec3s>,
+    tf2: &Transform3s,
+) -> Result<(bool, PrismContact), Error> {
+    if solver.gjk_initial_guess == GjkInitialGuess::BoundingVolumeGuess {
+        let mut prism = CollisionGeometry::default();
+        prism.compute_local_aabb((&convex.base).into())?;
+        solver.aabb_local_centers = shape_aabb_center.map(|c| [prism.aabb_center, c]);
+    }
+    // The penetration is always computed, as the prisms are compared by it.
+    let d = solver.shape_distance(ShapeRef::Convex(&convex.base), tf1, shape, tf2, true)?;
+    let collision =
+        d.distance - request.security_margin <= request.query.collision_distance_threshold;
+    let mut contact = PrismContact {
+        distance: d.distance,
+        c1: d.p1,
+        c2: d.p2,
+        normal: d.normal,
+        face_normal: d.normal,
+        on_bin_side: true,
+    };
+    bin_correction(convex, active_faces, shape, tf2, &mut contact, collision)?;
+    Ok((collision, contact))
+}
+
+/// Collision test of a cell's two prisms at `tf1` against `shape` at `tf2`, whose local
+/// box has centre `shape_aabb_center` if computed: the deeper colliding prism, else the
+/// nearer.
+pub(crate) fn prisms_shape_distance(
+    solver: &mut GjkSolver,
+    request: &CollisionRequest,
+    prisms: &[(Convex<Triangle>, i32); 2],
+    tf1: &Transform3s,
+    shape: ShapeRef<'_>,
+    shape_aabb_center: Option<Vec3s>,
+    tf2: &Transform3s,
+) -> Result<(bool, PrismContact), Error> {
+    let [(convex1, faces1), (convex2, faces2)] = prisms;
+    let (collision1, contact1) = prism_distance(
+        solver,
+        request,
+        convex1,
+        *faces1,
+        tf1,
+        shape,
+        shape_aabb_center,
+        tf2,
+    )?;
+    let (collision2, contact2) = prism_distance(
+        solver,
+        request,
+        convex2,
+        *faces2,
+        tf1,
+        shape,
+        shape_aabb_center,
+        tf2,
+    )?;
+    let nearer = if contact1.distance > contact2.distance {
+        contact2
+    } else {
+        contact1
+    };
+    Ok(match (collision1, collision2) {
+        (true, true) => (true, nearer),
+        (true, false) => (true, contact1),
+        (false, true) => (true, contact2),
+        (false, false) => (false, nearer),
+    })
+}
+
 /// Whether `a` equals `b` up to the default fuzzy precision, relative to the smaller norm.
-fn is_approx(a: &Vec3s, b: &Vec3s) -> bool {
+pub(crate) fn is_approx(a: &Vec3s, b: &Vec3s) -> bool {
     (a - b).norm_squared()
         <= DUMMY_PRECISION * DUMMY_PRECISION * a.norm_squared().min(b.norm_squared())
 }
@@ -333,49 +417,6 @@ impl<'a, BV: HeightFieldBv, S: AsShapeRef + ComputeBv<BV>>
         })
     }
 
-    /// Distance between the prism and the shape, with the contact moved onto the prism's
-    /// active faces; whether they collide.
-    fn prism_distance(
-        &mut self,
-        convex: &Convex<Triangle>,
-        active_faces: i32,
-        shape: ShapeRef<'_>,
-    ) -> Result<(bool, PrismContact), Error> {
-        if self.solver.gjk_initial_guess == GjkInitialGuess::BoundingVolumeGuess {
-            let mut prism = CollisionGeometry::default();
-            prism.compute_local_aabb((&convex.base).into())?;
-            self.solver.aabb_local_centers =
-                self.model2_aabb_center.map(|c| [prism.aabb_center, c]);
-        }
-        // The penetration is always computed, as the prisms are compared by it.
-        let d = self.solver.shape_distance(
-            ShapeRef::Convex(&convex.base),
-            &self.tf1,
-            shape,
-            &self.tf2,
-            true,
-        )?;
-        let collision = d.distance - self.request.security_margin
-            <= self.request.query.collision_distance_threshold;
-        let mut contact = PrismContact {
-            distance: d.distance,
-            c1: d.p1,
-            c2: d.p2,
-            normal: d.normal,
-            face_normal: d.normal,
-            on_bin_side: true,
-        };
-        bin_correction(
-            convex,
-            active_faces,
-            shape,
-            &self.tf2,
-            &mut contact,
-            collision,
-        )?;
-        Ok((collision, contact))
-    }
-
     /// Collision test of the cell's two prisms: the deeper colliding one, else the nearer.
     fn shape_distance(&mut self, b1: usize) -> Result<(bool, PrismContact), Error> {
         let shape = self
@@ -383,21 +424,16 @@ impl<'a, BV: HeightFieldBv, S: AsShapeRef + ComputeBv<BV>>
             .as_shape_ref()
             .as_convex()
             .ok_or(Error::Runtime("Unsupported geometric shape"))?;
-        let [(convex1, faces1), (convex2, faces2)] =
-            build_convex_triangles(self.model1.node(b1), self.model1)?;
-        let (collision1, contact1) = self.prism_distance(&convex1, faces1, shape)?;
-        let (collision2, contact2) = self.prism_distance(&convex2, faces2, shape)?;
-        let nearer = if contact1.distance > contact2.distance {
-            contact2
-        } else {
-            contact1
-        };
-        Ok(match (collision1, collision2) {
-            (true, true) => (true, nearer),
-            (true, false) => (true, contact1),
-            (false, true) => (true, contact2),
-            (false, false) => (false, nearer),
-        })
+        let prisms = build_convex_triangles(self.model1.node(b1), self.model1)?;
+        prisms_shape_distance(
+            self.solver,
+            self.request,
+            &prisms,
+            &self.tf1,
+            shape,
+            self.model2_aabb_center,
+            &self.tf2,
+        )
     }
 }
 

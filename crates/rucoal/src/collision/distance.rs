@@ -5,11 +5,13 @@
 //! same volume type unless its volumes are k-DOPs. A height field and a shape other than a
 //! triangle pass the type check, but their distance is not implemented. A shape and a mesh
 //! or height field are queried mesh or height field first and the result turned back to the
-//! caller's order, primitive indices excepted.
+//! caller's order, primitive indices excepted. An octree has a distance to any shape but a
+//! triangle, to meshes and to octrees, in both orders, though not with an ellipsoid first;
+//! it is always the first object of the result. Octrees and height fields have none.
 
 use std::time::Instant;
 
-use super::collide::{check_pair, elapsed_us, is_hfield, is_shape};
+use super::collide::{check_pair, elapsed_us, is_bv, is_hfield, is_shape, shape_operand};
 use super::collision_data::{CpuTimes, DistanceRequest, DistanceResult};
 use super::collision_object::{AnyGeometryRef, CollisionGeometryRef, CollisionObject, NodeType};
 use crate::Error;
@@ -19,6 +21,9 @@ use crate::narrowphase::gjk_solver::GjkSolver;
 use crate::shape::geometric_shapes_utility::ComputeBv;
 use crate::shape::{Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Halfspace, Plane, Sphere};
 use crate::traversal::shape_shape_func::shape_shape_distance_query;
+use crate::traversal::traversal_node_octree::{
+    octree_distance, octree_mesh_distance, octree_shape_distance,
+};
 use crate::traversal::{AnyShapeRef, MeshQueries};
 
 /// Whether a distance query exists from node type `n1` to `n2`, in that order.
@@ -32,6 +37,8 @@ fn distance_supported(n1: NodeType, n2: NodeType) -> bool {
             n1,
             N::BvAabb | N::BvObb | N::BvRss | N::BvKios | N::BvObbrss
         ) && n1 == n2)
+        || (n1 == N::GeomOctree && (shape(n2) || is_bv(n2) || n2 == N::GeomOctree))
+        || (n2 == N::GeomOctree && ((shape(n1) && n1 != N::GeomEllipsoid) || is_bv(n1)))
 }
 
 /// Distance between a mesh and any shape but a triangle; `None` for a triangle.
@@ -74,6 +81,62 @@ where
     })
 }
 
+/// Distance of `o1` and `o2` in this order if either is an octree and the pair is
+/// supported, and whether the query runs and records the octree first.
+fn octree_dispatch(
+    o1: CollisionGeometryRef<'_>,
+    tf1: &Transform3s,
+    o2: CollisionGeometryRef<'_>,
+    tf2: &Transform3s,
+    solver: &mut GjkSolver,
+    request: &DistanceRequest,
+    result: &mut DistanceResult,
+) -> Option<(Result<f64, Error>, bool)> {
+    use AnyGeometryRef as G;
+    macro_rules! octree_mesh {
+        ($t:expr, $tf_t:expr, $m:expr, $tf_m:expr) => {
+            octree_mesh_distance($t, $tf_t, $m, $tf_m, solver, request, result)
+        };
+    }
+    let res = match (o1.geometry, o2.geometry) {
+        (G::Octree(t), G::Shape(s)) if !matches!(s, AnyShapeRef::Triangle(_)) => {
+            let s = shape_operand(s, &o2);
+            octree_shape_distance(t, tf1, s, tf2, solver, request, result)
+        }
+        (G::Shape(s), G::Octree(t))
+            if !matches!(s, AnyShapeRef::Triangle(_) | AnyShapeRef::Ellipsoid(_)) =>
+        {
+            let s = shape_operand(s, &o1);
+            return Some((
+                octree_shape_distance(t, tf2, s, tf1, solver, request, result),
+                true,
+            ));
+        }
+        (G::Octree(t1), G::Octree(t2)) => {
+            octree_distance(t1, tf1, t2, tf2, solver, request, result)
+        }
+        (G::Octree(t), G::Aabb(m)) => octree_mesh!(t, tf1, m, tf2),
+        (G::Octree(t), G::Obb(m)) => octree_mesh!(t, tf1, m, tf2),
+        (G::Octree(t), G::Rss(m)) => octree_mesh!(t, tf1, m, tf2),
+        (G::Octree(t), G::Kios(m)) => octree_mesh!(t, tf1, m, tf2),
+        (G::Octree(t), G::Obbrss(m)) => octree_mesh!(t, tf1, m, tf2),
+        (G::Octree(t), G::Kdop16(m)) => octree_mesh!(t, tf1, m, tf2),
+        (G::Octree(t), G::Kdop18(m)) => octree_mesh!(t, tf1, m, tf2),
+        (G::Octree(t), G::Kdop24(m)) => octree_mesh!(t, tf1, m, tf2),
+        // Queries with the octree second run octree first, and record it first.
+        (G::Aabb(m), G::Octree(t)) => return Some((octree_mesh!(t, tf2, m, tf1), true)),
+        (G::Obb(m), G::Octree(t)) => return Some((octree_mesh!(t, tf2, m, tf1), true)),
+        (G::Rss(m), G::Octree(t)) => return Some((octree_mesh!(t, tf2, m, tf1), true)),
+        (G::Kios(m), G::Octree(t)) => return Some((octree_mesh!(t, tf2, m, tf1), true)),
+        (G::Obbrss(m), G::Octree(t)) => return Some((octree_mesh!(t, tf2, m, tf1), true)),
+        (G::Kdop16(m), G::Octree(t)) => return Some((octree_mesh!(t, tf2, m, tf1), true)),
+        (G::Kdop18(m), G::Octree(t)) => return Some((octree_mesh!(t, tf2, m, tf1), true)),
+        (G::Kdop24(m), G::Octree(t)) => return Some((octree_mesh!(t, tf2, m, tf1), true)),
+        _ => return None,
+    };
+    Some((res, false))
+}
+
 /// Distance of `o1` and `o2` in this order; if it writes the result, the result records
 /// both geometries. Shape pairs record them themselves; a mesh query writes only through
 /// updates, which lower the distance.
@@ -89,43 +152,52 @@ fn dispatch(
     use AnyGeometryRef as G;
     let before = result.min_distance;
     solver.aabb_local_centers = None;
-    let res = match (o1.geometry, o2.geometry) {
-        (G::Shape(s1), G::Shape(s2))
-            if !matches!(s1, AnyShapeRef::Triangle(_))
-                && !matches!(s2, AnyShapeRef::Triangle(_)) =>
-        {
-            if let (Some(c1), Some(c2)) = (o1.computed_aabb_center(), o2.computed_aabb_center()) {
-                solver.aabb_local_centers = Some([c1, c2]);
+    let octree = octree_dispatch(o1, tf1, o2, tf2, solver, request, result);
+    let octree_first = octree.as_ref().is_some_and(|r| r.1);
+    let res = if let Some((r, _)) = octree {
+        Some(r)
+    } else {
+        match (o1.geometry, o2.geometry) {
+            (G::Shape(s1), G::Shape(s2))
+                if !matches!(s1, AnyShapeRef::Triangle(_))
+                    && !matches!(s2, AnyShapeRef::Triangle(_)) =>
+            {
+                if let (Some(c1), Some(c2)) = (o1.computed_aabb_center(), o2.computed_aabb_center())
+                {
+                    solver.aabb_local_centers = Some([c1, c2]);
+                }
+                Some(shape_shape_distance_query(
+                    s1, tf1, s2, tf2, solver, request, result,
+                ))
             }
-            Some(shape_shape_distance_query(
-                s1, tf1, s2, tf2, solver, request, result,
-            ))
+            (G::Obb(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
+            (G::Rss(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
+            (G::Kios(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
+            (G::Obbrss(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
+            (G::HfAabb(_) | G::HfObbrss(_), G::Shape(s))
+                if !matches!(s, AnyShapeRef::Triangle(_)) =>
+            {
+                Some(Err(Error::InvalidArgument(
+                    "Distance between a height field and a shape is not implemented",
+                )))
+            }
+            (G::Aabb(m1), G::Aabb(m2)) => Some(MeshQueries::mesh_distance(
+                m1, tf1, m2, tf2, request, result,
+            )),
+            (G::Obb(m1), G::Obb(m2)) => Some(MeshQueries::mesh_distance(
+                m1, tf1, m2, tf2, request, result,
+            )),
+            (G::Rss(m1), G::Rss(m2)) => Some(MeshQueries::mesh_distance(
+                m1, tf1, m2, tf2, request, result,
+            )),
+            (G::Kios(m1), G::Kios(m2)) => Some(MeshQueries::mesh_distance(
+                m1, tf1, m2, tf2, request, result,
+            )),
+            (G::Obbrss(m1), G::Obbrss(m2)) => Some(MeshQueries::mesh_distance(
+                m1, tf1, m2, tf2, request, result,
+            )),
+            _ => None,
         }
-        (G::Obb(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
-        (G::Rss(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
-        (G::Kios(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
-        (G::Obbrss(m), G::Shape(s)) => mesh_shape(m, tf1, s, tf2, solver, request, result),
-        (G::HfAabb(_) | G::HfObbrss(_), G::Shape(s)) if !matches!(s, AnyShapeRef::Triangle(_)) => {
-            Some(Err(Error::InvalidArgument(
-                "Distance between a height field and a shape is not implemented",
-            )))
-        }
-        (G::Aabb(m1), G::Aabb(m2)) => Some(MeshQueries::mesh_distance(
-            m1, tf1, m2, tf2, request, result,
-        )),
-        (G::Obb(m1), G::Obb(m2)) => Some(MeshQueries::mesh_distance(
-            m1, tf1, m2, tf2, request, result,
-        )),
-        (G::Rss(m1), G::Rss(m2)) => Some(MeshQueries::mesh_distance(
-            m1, tf1, m2, tf2, request, result,
-        )),
-        (G::Kios(m1), G::Kios(m2)) => Some(MeshQueries::mesh_distance(
-            m1, tf1, m2, tf2, request, result,
-        )),
-        (G::Obbrss(m1), G::Obbrss(m2)) => Some(MeshQueries::mesh_distance(
-            m1, tf1, m2, tf2, request, result,
-        )),
-        _ => None,
     };
     let res = res.ok_or(Error::UnsupportedPair {
         query: "Distance",
@@ -133,8 +205,12 @@ fn dispatch(
         node_type2: o2.geometry.node_type(),
     })??;
     if result.min_distance < before {
-        result.o1 = Some(o1.geometry.id());
-        result.o2 = Some(o2.geometry.id());
+        let (id1, id2) = (o1.geometry.id(), o2.geometry.id());
+        (result.o1, result.o2) = if octree_first {
+            (Some(id2), Some(id1))
+        } else {
+            (Some(id1), Some(id2))
+        };
     }
     Ok(res)
 }

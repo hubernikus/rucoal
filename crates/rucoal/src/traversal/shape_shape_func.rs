@@ -2,6 +2,7 @@
 //! EPA otherwise.
 
 use crate::Error;
+use crate::bv::aabb::Aabb;
 use crate::collision::{
     AnyGeometryRef, CollisionRequest, CollisionResult, Contact, DistanceRequest, DistanceResult,
     NONE, update_distance_lower_bound_from_leaf,
@@ -16,6 +17,7 @@ use crate::narrowphase::distance::{
 };
 use crate::narrowphase::gjk_solver::{GjkSolver, ShapeDistance};
 use crate::narrowphase::support_functions::ShapeRef;
+use crate::shape::geometric_shapes_utility::ComputeBv;
 use crate::shape::{
     Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Halfspace, Plane, Sphere, TriangleP,
 };
@@ -69,6 +71,25 @@ any_shape_ref_from!(
 );
 
 impl<'a> AnyShapeRef<'a> {
+    /// Axis-aligned box around the shape at `tf`, without its swept-sphere radius.
+    ///
+    /// # Errors
+    /// The errors of [`ComputeBv`] for axis-aligned boxes; no shape has any.
+    pub fn compute_aabb(self, tf: &Transform3s) -> Result<Aabb, Error> {
+        match self {
+            Self::Triangle(s) => s.compute_bv(tf),
+            Self::Box(s) => s.compute_bv(tf),
+            Self::Sphere(s) => s.compute_bv(tf),
+            Self::Ellipsoid(s) => s.compute_bv(tf),
+            Self::Capsule(s) => s.compute_bv(tf),
+            Self::Cone(s) => s.compute_bv(tf),
+            Self::Cylinder(s) => s.compute_bv(tf),
+            Self::Convex(s) => s.compute_bv(tf),
+            Self::Halfspace(s) => s.compute_bv(tf),
+            Self::Plane(s) => s.compute_bv(tf),
+        }
+    }
+
     /// The shape as a bounded convex shape GJK can use; `None` for half-spaces and planes.
     #[must_use]
     pub const fn as_convex(self) -> Option<ShapeRef<'a>> {

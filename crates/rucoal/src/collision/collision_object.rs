@@ -11,7 +11,7 @@ use crate::bv::rss::Rss;
 use crate::bvh::{AnyBvhModel, BvhModel};
 use crate::hfield::HeightField;
 use crate::math::{DUMMY_PRECISION, Matrix3s, Transform3s, Vec3s};
-use crate::shape::geometric_shapes_utility::ComputeBv;
+use crate::octree::OcTree;
 use crate::shape::{
     Box, Capsule, Cone, ConvexBase, Cylinder, Ellipsoid, Halfspace, Plane, Shape, Sphere, TriangleP,
 };
@@ -204,21 +204,10 @@ impl CollisionGeometry {
     /// radius. A sphere's radius is its own.
     ///
     /// # Errors
-    /// The errors of [`ComputeBv`] for axis-aligned boxes; no shape has any.
+    /// The errors of [`ComputeBv`](crate::shape::geometric_shapes_utility::ComputeBv) for axis-aligned boxes; no shape has any.
     pub fn compute_local_aabb(&mut self, shape: AnyShapeRef<'_>) -> Result<(), Error> {
-        let tf = Transform3s::identity();
-        let (mut aabb, ssr) = match shape {
-            AnyShapeRef::Triangle(s) => local_aabb(s, &tf),
-            AnyShapeRef::Box(s) => local_aabb(s, &tf),
-            AnyShapeRef::Sphere(s) => local_aabb(s, &tf),
-            AnyShapeRef::Ellipsoid(s) => local_aabb(s, &tf),
-            AnyShapeRef::Capsule(s) => local_aabb(s, &tf),
-            AnyShapeRef::Cone(s) => local_aabb(s, &tf),
-            AnyShapeRef::Cylinder(s) => local_aabb(s, &tf),
-            AnyShapeRef::Convex(s) => local_aabb(s, &tf),
-            AnyShapeRef::Halfspace(s) => local_aabb(s, &tf),
-            AnyShapeRef::Plane(s) => local_aabb(s, &tf),
-        }?;
+        let mut aabb = shape.compute_aabb(&Transform3s::identity())?;
+        let ssr = as_shape(shape).base().swept_sphere_radius();
         if ssr > 0.0 {
             aabb.min -= Vec3s::repeat(ssr);
             aabb.max += Vec3s::repeat(ssr);
@@ -233,15 +222,8 @@ impl CollisionGeometry {
     }
 }
 
-/// Bounding box of `shape` at `tf` and its swept-sphere radius.
-fn local_aabb<S: Shape + ComputeBv<Aabb>>(
-    shape: &S,
-    tf: &Transform3s,
-) -> Result<(Aabb, f64), Error> {
-    Ok((shape.compute_bv(tf)?, shape.base().swept_sphere_radius()))
-}
-
-/// Reference to any geometry a query takes: a shape, a triangle mesh or a height field.
+/// Reference to any geometry a query takes: a shape, a triangle mesh, a height field or an
+/// octree.
 #[derive(Clone, Copy, Debug)]
 pub enum AnyGeometryRef<'a> {
     /// Shape.
@@ -266,12 +248,15 @@ pub enum AnyGeometryRef<'a> {
     HfAabb(&'a HeightField<Aabb>),
     /// Height field with oriented boxes and swept rectangles.
     HfObbrss(&'a HeightField<Obbrss>),
+    /// Occupancy octree.
+    Octree(&'a OcTree),
 }
 
 /// Evaluates `$e` with `$m` bound to the model of a mesh variant of `$g`, `$hf` with `$h`
-/// bound to a height field, else `$shape`.
+/// bound to a height field, `$oct` with `$o` bound to an octree, else `$shape`.
 macro_rules! with_mesh {
-    ($g:expr, $s:ident => $shape:expr, $m:ident => $e:expr, $h:ident => $hf:expr) => {
+    ($g:expr, $s:ident => $shape:expr, $m:ident => $e:expr, $h:ident => $hf:expr,
+     $o:ident => $oct:expr) => {
         match $g {
             AnyGeometryRef::Shape($s) => $shape,
             AnyGeometryRef::Aabb($m) => $e,
@@ -284,6 +269,7 @@ macro_rules! with_mesh {
             AnyGeometryRef::Kdop24($m) => $e,
             AnyGeometryRef::HfAabb($h) => $hf,
             AnyGeometryRef::HfObbrss($h) => $hf,
+            AnyGeometryRef::Octree($o) => $oct,
         }
     };
 }
@@ -308,13 +294,13 @@ impl AnyGeometryRef<'_> {
     /// Object type tag.
     #[must_use]
     pub fn object_type(self) -> ObjectType {
-        with_mesh!(self, s => as_shape(s).object_type(), m => m.base.object_type(), h => h.object_type())
+        with_mesh!(self, s => as_shape(s).object_type(), m => m.base.object_type(), h => h.object_type(), o => o.object_type())
     }
 
     /// Node type tag.
     #[must_use]
     pub fn node_type(self) -> NodeType {
-        with_mesh!(self, s => as_shape(s).node_type(), m => m.node_type(), h => h.node_type())
+        with_mesh!(self, s => as_shape(s).node_type(), m => m.node_type(), h => h.node_type(), o => o.node_type())
     }
 
     /// Identity of the geometry.
@@ -332,14 +318,23 @@ impl AnyGeometryRef<'_> {
             AnyShapeRef::Halfspace(s) => GeometryId::of(s),
             AnyShapeRef::Plane(s) => GeometryId::of(s),
         };
-        with_mesh!(self, s => shape_id(s), m => GeometryId::of(m), h => GeometryId::of(h))
+        with_mesh!(self, s => shape_id(s), m => GeometryId::of(m), h => GeometryId::of(h), o => GeometryId::of(o))
     }
 
-    /// Local bounding box of a mesh or height field, as last computed; `None` for a
-    /// shape, whose box is kept in its [`CollisionGeometry`].
+    /// Local bounding box of a mesh, height field or octree, as last computed; `None` for
+    /// a shape, whose box is kept in its [`CollisionGeometry`].
     #[must_use]
     pub fn mesh_aabb_local(self) -> Option<Aabb> {
-        with_mesh!(self, _s => None, m => Some(m.base.aabb_local), h => Some(h.base.aabb_local))
+        with_mesh!(self, _s => None, m => Some(m.base.aabb_local), h => Some(h.base.aabb_local),
+            o => Some(o.base.aabb_local))
+    }
+
+    /// Whether a height field or octree is neither occupied nor free; `false` for shapes
+    /// and meshes, whose occupancy is kept by their owner.
+    #[must_use]
+    pub fn is_uncertain(self) -> bool {
+        with_mesh!(self, _s => false, _m => false, h => h.base.is_uncertain(),
+            o => o.base.is_uncertain())
     }
 }
 
@@ -406,6 +401,18 @@ macro_rules! any_geometry_ref_from_hfield {
 
 any_geometry_ref_from_hfield!(Aabb => HfAabb, Obbrss => HfObbrss);
 
+impl<'a> From<&'a OcTree> for AnyGeometryRef<'a> {
+    fn from(o: &'a OcTree) -> Self {
+        Self::Octree(o)
+    }
+}
+
+impl<'a> From<&'a OcTree> for CollisionGeometryRef<'a> {
+    fn from(o: &'a OcTree) -> Self {
+        AnyGeometryRef::from(o).into()
+    }
+}
+
 impl<'a> From<&'a AnyBvhModel> for AnyGeometryRef<'a> {
     fn from(m: &'a AnyBvhModel) -> Self {
         match m {
@@ -427,13 +434,16 @@ impl<'a> From<&'a AnyBvhModel> for CollisionGeometryRef<'a> {
     }
 }
 
-/// A geometry as queries see it: the shape or mesh and its local bounding box.
+/// A geometry as queries see it: the shape or mesh, its local bounding box and whether
+/// it is uncertain.
 #[derive(Clone, Copy, Debug)]
 pub struct CollisionGeometryRef<'a> {
     /// The shape or mesh.
     pub geometry: AnyGeometryRef<'a>,
     /// Bounding box in the geometry frame; empty until computed.
     pub aabb_local: Aabb,
+    /// Whether the geometry is neither occupied nor free; octree queries skip it then.
+    pub uncertain: bool,
 }
 
 impl<'a> CollisionGeometryRef<'a> {
@@ -443,6 +453,7 @@ impl<'a> CollisionGeometryRef<'a> {
         Self {
             geometry: geometry.into(),
             aabb_local: data.aabb_local,
+            uncertain: data.is_uncertain(),
         }
     }
 
@@ -455,12 +466,13 @@ impl<'a> CollisionGeometryRef<'a> {
 }
 
 impl<'a> From<AnyGeometryRef<'a>> for CollisionGeometryRef<'a> {
-    /// A mesh or height field with its local box, or a shape whose local box was never
-    /// computed.
+    /// A mesh, height field or octree with its local box and occupancy, or a shape whose
+    /// local box was never computed.
     fn from(geometry: AnyGeometryRef<'a>) -> Self {
         Self {
             geometry,
             aabb_local: geometry.mesh_aabb_local().unwrap_or_default(),
+            uncertain: geometry.is_uncertain(),
         }
     }
 }

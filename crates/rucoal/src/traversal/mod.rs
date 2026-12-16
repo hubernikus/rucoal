@@ -1,4 +1,4 @@
-//! Traversal of BVH, height field and shape pairs.
+//! Traversal of BVH, height field, octree and shape pairs.
 //!
 //! A traversal node exposes two trees (a shape is a single leaf) and the tests between
 //! their volumes and leaves; [`collision_node`] runs the recursion of
@@ -13,6 +13,7 @@ pub mod traversal_node_base;
 pub mod traversal_node_bvh_shape;
 pub mod traversal_node_bvhs;
 pub mod traversal_node_hfield_shape;
+pub mod traversal_node_octree;
 pub mod traversal_recurse;
 
 pub use bvh_front::{BvhFrontList, BvhFrontNode};

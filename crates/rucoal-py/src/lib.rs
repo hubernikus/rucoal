@@ -51,6 +51,7 @@ mod gjk;
 mod hfield;
 mod math;
 mod mesh_loader;
+mod octree;
 mod shape;
 
 /// Error for argument combinations no overload of `class` accepts.
@@ -133,6 +134,7 @@ fn rucoal_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     mesh_loader::register(m)?;
     broadphase::register(m)?;
     hfield::register(m)?;
+    octree::register(m)?;
     contact_patch::register(m)?;
     Ok(())
 }

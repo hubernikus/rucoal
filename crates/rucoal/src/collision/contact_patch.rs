@@ -7,7 +7,7 @@
 
 use super::collide::{check_pair, collision_supported, swaps};
 use super::collision_data::{CollisionRequest, CollisionResult, Contact};
-use super::collision_object::{AnyGeometryRef, CollisionGeometryRef, CollisionObject};
+use super::collision_object::{AnyGeometryRef, CollisionGeometryRef, CollisionObject, NodeType};
 use super::contact_patch_solver::ContactPatchSolver;
 use crate::Error;
 use crate::math::transform::construct_orthonormal_basis_from_vector;
@@ -422,11 +422,15 @@ pub(crate) fn reserve_total<T>(v: &mut Vec<T>, total: usize) {
     v.reserve(total.saturating_sub(v.len()));
 }
 
+/// Whether a contact patch query exists from node type `n1` to `n2`: for the pairs that
+/// collide, and for any pair with an octree, whose query is not implemented.
+fn patch_supported(n1: NodeType, n2: NodeType) -> bool {
+    collision_supported(n1, n2) || n1 == NodeType::GeomOctree || n2 == NodeType::GeomOctree
+}
+
 /// Whether the pair needs swapping, or the error if no contact patch query exists for it.
-///
-/// Contact patches exist for the pairs that collide.
 fn check_patch_pair(o1: AnyGeometryRef<'_>, o2: AnyGeometryRef<'_>) -> Result<bool, Error> {
-    check_pair("Collision", collision_supported, o1, o2).map_err(|e| match e {
+    check_pair("Collision", patch_supported, o1, o2).map_err(|e| match e {
         Error::UnsupportedPair {
             node_type1,
             node_type2,
@@ -593,13 +597,22 @@ fn run(
     csolver: &mut ContactPatchSolver,
     request: &ContactPatchRequest,
     result: &mut ContactPatchResult,
-) {
+) -> Result<(), Error> {
+    let (n1, n2) = (o1.node_type(), o2.node_type());
+    if n1 == NodeType::GeomOctree || n2 == NodeType::GeomOctree {
+        return Err(Error::UnsupportedContactPatchPair {
+            lead: "Contact patch function",
+            node_type1: n1,
+            node_type2: n2,
+        });
+    }
     if swap {
         dispatch(o2, tf2, o1, tf1, collision_result, csolver, request, result);
         result.swap_objects();
     } else {
         dispatch(o1, tf1, o2, tf2, collision_result, csolver, request, result);
     }
+    Ok(())
 }
 
 /// Contact patches of `o1` at `tf1` and `o2` at `tf2` from the contacts of
@@ -610,7 +623,7 @@ fn run(
 ///
 /// # Errors
 /// [`Error::UnsupportedContactPatchPair`] for a pair of types without a contact patch
-/// query.
+/// query, and for any pair with an octree that collides.
 pub fn compute_contact_patch<'a, 'b>(
     o1: impl Into<CollisionGeometryRef<'a>>,
     tf1: &Transform3s,
@@ -637,8 +650,7 @@ pub fn compute_contact_patch<'a, 'b>(
         &mut csolver,
         request,
         result,
-    );
-    Ok(())
+    )
 }
 
 /// [`compute_contact_patch`] of two objects at their poses.
@@ -685,7 +697,7 @@ impl<'a> ComputeContactPatch<'a> {
         o2: impl Into<CollisionGeometryRef<'a>>,
     ) -> Result<Self, Error> {
         let (o1, o2) = (o1.into().geometry, o2.into().geometry);
-        let swap_geoms = check_pair("Collision", collision_supported, o1, o2)?;
+        let swap_geoms = check_pair("Collision", patch_supported, o1, o2)?;
         Ok(Self {
             o1,
             o2,
@@ -694,7 +706,8 @@ impl<'a> ComputeContactPatch<'a> {
         })
     }
 
-    /// Patches of the geometries at `tf1` and `tf2`, as [`compute_contact_patch`].
+    /// Patches of the geometries at `tf1` and `tf2`, as [`compute_contact_patch`]; a pair
+    /// with an octree gets none, see [`Self::try_call`].
     pub fn call(
         &mut self,
         tf1: &Transform3s,
@@ -703,9 +716,26 @@ impl<'a> ComputeContactPatch<'a> {
         request: &ContactPatchRequest,
         result: &mut ContactPatchResult,
     ) {
+        // The only error is the missing query of octree pairs, which leaves no patches.
+        let _ = self.try_call(tf1, tf2, collision_result, request, result);
+    }
+
+    /// [`Self::call`], with the error of [`compute_contact_patch`] for a colliding pair
+    /// with an octree.
+    ///
+    /// # Errors
+    /// [`Error::UnsupportedContactPatchPair`] for a colliding pair with an octree.
+    pub fn try_call(
+        &mut self,
+        tf1: &Transform3s,
+        tf2: &Transform3s,
+        collision_result: &CollisionResult,
+        request: &ContactPatchRequest,
+        result: &mut ContactPatchResult,
+    ) -> Result<(), Error> {
         self.csolver.set(request);
         if !collision_result.is_collision() || request.max_num_patch == 0 {
-            return;
+            return Ok(());
         }
         result.set(request);
         run(
@@ -718,7 +748,7 @@ impl<'a> ComputeContactPatch<'a> {
             &mut self.csolver,
             request,
             result,
-        );
+        )
     }
 }
 
