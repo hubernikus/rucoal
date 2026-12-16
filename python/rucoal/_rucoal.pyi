@@ -245,7 +245,24 @@ class Contact:
     nearest_points: list[list[float]]
     pos: list[float]
     penetration_depth: float
+    @overload
     def __init__(self) -> None: ...
+    @overload
+    def __init__(
+        self, o1: CollisionGeometry | None, o2: CollisionGeometry | None, b1: int, b2: int, /
+    ) -> None: ...
+    @overload
+    def __init__(
+        self,
+        o1: CollisionGeometry | None,
+        o2: CollisionGeometry | None,
+        b1: int,
+        b2: int,
+        pos: Vec3,
+        normal: Vec3,
+        depth: float,
+        /,
+    ) -> None: ...
     def getNearestPoint1(self) -> list[float]: ...
     def getNearestPoint2(self) -> list[float]: ...
 

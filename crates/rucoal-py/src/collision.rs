@@ -29,7 +29,7 @@ use crate::shape::{
     PyBox, PyCapsule, PyCollisionGeometry, PyCone, PyConvexBase, PyCylinder, PyEllipsoid,
     PyHalfspace, PyNodeType, PyObjectType, PyPlane, PySphere, PyTriangleP,
 };
-use crate::{deprecated, no_overload, py_error};
+use crate::{deprecated, no_overload, not_instantiable, py_error};
 
 py_enum!(PyGjkInitialGuess = GjkInitialGuess, "GJKInitialGuess" {
     DefaultGuess = "DefaultGuess",
@@ -79,6 +79,12 @@ pub(crate) struct PyCpuTimes(CpuTimes);
 
 #[pymethods]
 impl PyCpuTimes {
+    #[new]
+    #[pyo3(signature = (*_args))]
+    fn new(py: Python<'_>, _args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        not_instantiable(py)
+    }
+
     #[getter]
     const fn wall(&self) -> f64 {
         self.0.wall
@@ -111,9 +117,37 @@ impl PartialEq for PyContact {
 
 #[pymethods]
 impl PyContact {
+    /// `Contact()`, `Contact(o1, o2, b1, b2)` or `Contact(o1, o2, b1, b2, pos, normal, depth)`;
+    /// `o1` and `o2` are geometries or `None`.
     #[new]
-    fn new() -> Self {
-        Self(Contact::default(), [None, None])
+    #[pyo3(signature = (*args))]
+    fn new(args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        let item = |i: usize| args.get_item(i);
+        let mut contact = match args.len() {
+            0 => return Ok(Self(Contact::default(), [None, None])),
+            4 => Contact::with_indices(item(2)?.extract()?, item(3)?.extract()?),
+            7 => Contact::new(
+                item(2)?.extract()?,
+                item(3)?.extract()?,
+                vec3(item(4)?.extract()?),
+                vec3(item(5)?.extract()?),
+                item(6)?.extract()?,
+            ),
+            _ => return Err(no_overload("Contact", args)),
+        };
+        let mut objects = [None, None];
+        for (i, (id, obj)) in [&mut contact.o1, &mut contact.o2]
+            .into_iter()
+            .zip(&mut objects)
+            .enumerate()
+        {
+            let geometry = item(i)?;
+            if !geometry.is_none() {
+                *id = Some(Geometry::new(&geometry)?.geometry_ref().id());
+                *obj = Some(geometry.unbind());
+            }
+        }
+        Ok(Self(contact, objects))
     }
 
     #[getter]

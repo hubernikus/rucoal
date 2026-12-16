@@ -89,3 +89,13 @@ def test_negative_swept_radius_rejected() -> None:
     with pytest.raises(ValueError, match="positive"):
         s.__setstate__(bad)
     assert s.getSweptSphereRadius() == pytest.approx(0.01, abs=0)
+
+
+@pytest.mark.parametrize("protocol", range(pickle.HIGHEST_PROTOCOL + 1))
+def test_enums_round_trip(protocol: int) -> None:
+    """Every member of every enum unpickles to itself under every protocol."""
+    enums = [c for c in vars(rucoal).values() if isinstance(c, type) and "__int__" in vars(c)]
+    assert rucoal.GJKVariant in enums
+    for cls in enums:
+        for member in (v for v in vars(cls).values() if type(v) is cls):
+            assert pickle.loads(pickle.dumps(member, protocol=protocol)) is member  # noqa: S301 -- data pickled here

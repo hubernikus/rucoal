@@ -17,7 +17,9 @@ use rucoal::shape::{
 use crate::bv::PyAabb;
 use crate::collision::Geometry;
 use crate::math::{PyTriangle, list3, rows3, vec3};
-use crate::{Reduced, copy_arg, deprecated, from_state, no_overload, py_error, reduce};
+use crate::{
+    Reduced, copy_arg, deprecated, from_state, no_overload, not_instantiable, py_error, reduce,
+};
 
 py_enum!(PyObjectType = ObjectType, "OBJECT_TYPE" {
     Unknown = "OT_UNKNOWN",
@@ -61,6 +63,12 @@ pub(crate) struct PyCollisionGeometry(pub(crate) CollisionGeometry);
 
 #[pymethods]
 impl PyCollisionGeometry {
+    #[new]
+    #[pyo3(signature = (*_args))]
+    fn new(py: Python<'_>, _args: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        not_instantiable(py)
+    }
+
     #[pyo3(name = "computeLocalAABB")]
     fn compute_local_aabb(slf: &Bound<'_, Self>) -> PyResult<()> {
         // The shape borrow covers the whole object, so update a copy.
@@ -154,6 +162,15 @@ impl PyCollisionGeometry {
 /// Python `ShapeBase`, base of every shape class; not constructible.
 #[pyclass(name = "ShapeBase", module = "rucoal", extends = PyCollisionGeometry, subclass)]
 pub(crate) struct PyShapeBase;
+
+#[pymethods]
+impl PyShapeBase {
+    #[new]
+    #[pyo3(signature = (*_args))]
+    fn new(py: Python<'_>, _args: &Bound<'_, PyTuple>) -> PyResult<PyClassInitializer<Self>> {
+        not_instantiable(py)
+    }
+}
 
 /// Initializer of a shape class with its `ShapeBase` and `CollisionGeometry` bases.
 pub(crate) fn shape_init<T: PyClass<BaseType = PyShapeBase>>(shape: T) -> PyClassInitializer<T> {
@@ -468,6 +485,12 @@ impl PyConvexBase {
 
 #[pymethods]
 impl PyConvexBase {
+    #[new]
+    #[pyo3(signature = (*_args))]
+    fn new(py: Python<'_>, _args: &Bound<'_, PyTuple>) -> PyResult<PyClassInitializer<Self>> {
+        not_instantiable(py)
+    }
+
     #[getter]
     fn center(&self) -> [f64; 3] {
         list3(&self.convex().center)
