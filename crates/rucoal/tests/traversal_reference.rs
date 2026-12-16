@@ -355,8 +355,13 @@ mod tests {
                 .0
                 .sqrt()
             };
-            close(&format!("{what} tie"), pair(result.b1, result.b2), row[2]);
-            close(&format!("{what} tie"), pair(want.0, want.1), row[2]);
+            let (got, other) = (pair(result.b1, result.b2), pair(want.0, want.1));
+            close(&format!("{what} tie"), got, row[2]);
+            assert!(
+                (got - other).abs() <= 1e-12,
+                "{what}: pairs {:?} and {want:?} do not tie: {got} != {other}",
+                (result.b1, result.b2)
+            );
         } else {
             assert_eq!((result.b1, result.b2), want, "{what}");
         }
@@ -405,7 +410,10 @@ mod tests {
         let (meshes, cases) = (meshes(), cases());
         let (m1, m2) = (build::<Obbrss>(&meshes[0]), build::<Obbrss>(&meshes[1]));
         let rows = data::COLLIDE.iter().filter(|r| at(r[0]) == 4);
-        for (c, row) in cases.iter().zip(rows).filter(|(c, _)| c.shape.is_none()) {
+        for (c, row) in rows
+            .map(|r| (&cases[at(r[1])], r))
+            .filter(|(c, _)| c.shape.is_none())
+        {
             let mut request = CollisionRequest::with_flag(CollisionRequestFlag::CONTACT, 1000);
             request.security_margin = c.security_margin;
             let mut front = BvhFrontList::new();
