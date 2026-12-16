@@ -248,7 +248,7 @@ def test_unsupported_pair(impl: ModuleType) -> None:
 # with ties, so the result depends on the vertex order.
 GRID_RING = [(-0.2, -0.2), (0.0, -0.2), (0.2, -0.2), (0.2, 0.0)]
 GRID_RING += [(-x, -y) for x, y in GRID_RING]
-GRID_ORDERS = [list(np.random.default_rng(seed).permutation(8)) for seed in range(8)]
+GRID_ORDERS = [np.random.default_rng(seed).permutation(8).tolist() for seed in range(8)]
 
 
 def grid_convex(m: ModuleType, order: list[int]) -> Obj:
