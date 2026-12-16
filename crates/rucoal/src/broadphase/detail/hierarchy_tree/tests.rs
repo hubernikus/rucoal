@@ -231,6 +231,32 @@ fn refit_tightens_after_leaf_change() {
 }
 
 #[test]
+fn leaves_mut_and_refit_height() {
+    let mut rng = Rng::new(5);
+    let mut tree = Tree::default();
+    assert_eq!(tree.leaves_mut().count(), 0);
+    assert_eq!(tree.refit_height(), 0);
+    let ids: Vec<NodeId> = random_boxes(&mut rng, 40)
+        .into_iter()
+        .zip(0..)
+        .map(|(b, i)| tree.insert(b, i))
+        .collect();
+    tree.remove(ids[7]);
+    let mut moved = BTreeSet::new();
+    for (&data, bv) in tree.leaves_mut() {
+        *bv = rng.aabb(1.0, 0.1);
+        assert!(moved.insert(data));
+    }
+    assert_eq!(moved, (0..40).filter(|&i| i != 7).collect());
+    let height = tree.refit_height();
+    check(&tree, true);
+    assert_eq!(height, tree.get_max_height());
+    let mut single = Tree::default();
+    single.insert(around(Vec3s::zeros(), 1.0), 0);
+    assert_eq!(single.refit_height(), 0);
+}
+
+#[test]
 fn select_and_bounding_volume_formulas() {
     let a = Aabb::from_points(&Vec3s::new(0.0, 0.0, 0.0), &Vec3s::new(1.0, 2.0, 3.0));
     let b = Aabb::from_points(&Vec3s::new(2.0, 0.0, 0.0), &Vec3s::new(3.0, 1.0, 1.0));

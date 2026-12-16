@@ -318,9 +318,20 @@ impl<BV: BoundingVolume, T> HierarchyTree<BV, T> {
 
     /// Recomputes every internal volume from its children, bottom-up.
     pub fn refit(&mut self) {
-        if let Some(root) = self.root_node {
-            self.recurse_refit(root);
-        }
+        self.refit_height();
+    }
+
+    /// [`refit`](Self::refit) that also returns [`get_max_height`](Self::get_max_height),
+    /// found in the same pass.
+    pub(crate) fn refit_height(&mut self) -> usize {
+        self.root_node.map_or(0, |root| self.recurse_refit(root))
+    }
+
+    /// Data and volume of every leaf, in storage order.
+    pub(crate) fn leaves_mut(&mut self) -> impl Iterator<Item = (&T, &mut BV)> {
+        self.nodes
+            .iter_mut()
+            .filter_map(|n| n.data.as_ref().map(|data| (data, &mut n.bv)))
     }
 
     /// Leaves of the subtree rooted at `root`, left to right.
@@ -807,12 +818,20 @@ impl<BV: BoundingVolume, T> HierarchyTree<BV, T> {
         self.free_nodes.push(node);
     }
 
-    fn recurse_refit(&mut self, node: NodeId) {
-        if let Some([c0, c1]) = self.nodes[node.0].children {
-            self.recurse_refit(c0);
-            self.recurse_refit(c1);
-            self.nodes[node.0].bv = self.nodes[c0.0].bv.merge(&self.nodes[c1.0].bv);
+    /// Refits the subtree at `node` and returns its height; recurses into internal
+    /// children only, so leaves cost no call.
+    fn recurse_refit(&mut self, node: NodeId) -> usize {
+        let Some([c0, c1]) = self.nodes[node.0].children else {
+            return 0;
+        };
+        let mut height = 0;
+        for c in [c0, c1] {
+            if self.nodes[c.0].children.is_some() {
+                height = height.max(self.recurse_refit(c));
+            }
         }
+        self.nodes[node.0].bv = self.nodes[c0.0].bv.merge(&self.nodes[c1.0].bv);
+        height + 1
     }
 }
 

@@ -63,6 +63,28 @@ impl<O: BroadPhaseObject> DynamicAABBTreeCollisionManager<O> {
         &mut self.dtree
     }
 
+    /// Balances the tree of height `height`: reinserts a few leaves when it is close to
+    /// balanced, rebuilds it top-down otherwise.
+    fn balance(&mut self, height: usize) {
+        let num = self.dtree.size();
+        if num == 0 {
+            self.setup_ = true;
+            return;
+        }
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "object counts stay far below 2^52"
+        )]
+        let unbalance = height as f64 - (num as f64).ln() / 2.0_f64.ln();
+        if unbalance < f64::from(self.max_tree_nonbalanced_level) {
+            self.dtree
+                .balance_incremental(self.tree_incremental_balance_pass);
+        } else {
+            self.dtree.balance_topdown();
+        }
+        self.setup_ = true;
+    }
+
     fn update_impl(&mut self, updated_obj: &O) {
         if let Some(&node) = self.table.get(updated_obj) {
             let aabb = updated_obj.aabb();
@@ -113,42 +135,26 @@ impl<O: BroadPhaseObject> BroadPhaseCollisionManager<O> for DynamicAABBTreeColli
     /// Balances the tree: reinserts a few leaves when it is close to balanced, rebuilds it
     /// top-down otherwise.
     fn setup(&mut self) {
-        if self.setup_ {
-            return;
+        if !self.setup_ {
+            self.balance(self.dtree.get_max_height());
         }
-        let num = self.dtree.size();
-        if num == 0 {
-            self.setup_ = true;
-            return;
-        }
-        let height = self.dtree.get_max_height();
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "object counts stay far below 2^52"
-        )]
-        let unbalance = height as f64 - (num as f64).ln() / 2.0_f64.ln();
-        if unbalance < f64::from(self.max_tree_nonbalanced_level) {
-            self.dtree
-                .balance_incremental(self.tree_incremental_balance_pass);
-        } else {
-            self.dtree.balance_topdown();
-        }
-        self.setup_ = true;
     }
 
     fn update(&mut self) -> Result<(), Error> {
-        for (obj, &node) in &self.table {
-            let bv = &mut self.dtree.node_mut(node).bv;
-            *bv = obj.aabb();
-            if bv.volume() <= 0.0 {
+        // Storage order instead of the table's: the same leaves, read sequentially.
+        for (obj, bv) in self.dtree.leaves_mut() {
+            let aabb = obj.aabb();
+            // From the local copy: reading the volume back from the node stalls on the store.
+            let volume = aabb.volume();
+            *bv = aabb;
+            if volume <= 0.0 {
                 return Err(Error::InvalidArgument(
                     "The bounding volume has a negative volume.",
                 ));
             }
         }
-        self.dtree.refit();
-        self.setup_ = false;
-        self.setup();
+        let height = self.dtree.refit_height();
+        self.balance(height);
         Ok(())
     }
 

@@ -74,7 +74,12 @@ impl BroadPhaseObject for Handle {
     type BV = Aabb;
 
     fn aabb(&self) -> Aabb {
-        Python::attach(|py| self.0.aabb.bind(py).borrow().0)
+        Python::attach(|py| {
+            let aabb = self.0.aabb.bind(py);
+            // A guard skips the reference count changes of `borrow`; a failed borrow
+            // falls back to `borrow` for its panic.
+            PyClassGuard::try_from(aabb).map_or_else(|_| aabb.borrow().0, |guard| guard.0)
+        })
     }
 
     fn is_unbounded(&self) -> bool {
