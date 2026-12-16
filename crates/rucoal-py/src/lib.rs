@@ -143,6 +143,22 @@ macro_rules! int_enum_methods {
                 self.value()
             }
 
+            const fn __trunc__(&self) -> i32 {
+                self.value()
+            }
+
+            #[pyo3(signature = (ndigits = None))]
+            fn __round__<'py>(
+                &self,
+                py: Python<'py>,
+                ndigits: Option<&Bound<'py, PyAny>>,
+            ) -> PyResult<Bound<'py, PyAny>> {
+                match ndigits {
+                    Some(n) => self.int(py).call_method1("__round__", (n,)),
+                    None => self.int(py).call_method0("__round__"),
+                }
+            }
+
             fn __float__(&self) -> f64 {
                 f64::from(self.value())
             }

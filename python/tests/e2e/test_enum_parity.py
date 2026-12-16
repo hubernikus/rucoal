@@ -1,5 +1,6 @@
 """Enums act as the integers they stand for, with the reference's names, maps and operators."""
 
+import math
 import operator
 import pickle
 from collections.abc import Callable
@@ -54,6 +55,11 @@ UNARY: list[Callable[[Obj], object]] = [
     operator.pos,
     operator.abs,
     operator.invert,
+    round,
+    math.trunc,
+    math.floor,
+    math.ceil,
+    lambda v: round(v, -1),
     lambda v: v.name,
     lambda v: f"{v}|{v:d}|{v:>6}|{v:x}",
     lambda v: f"{'%d' % v}",  # noqa: UP031 -- printf-style formatting is what is tested
