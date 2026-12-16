@@ -116,3 +116,21 @@ def test_bounding_volume_guess_needs_local_boxes() -> None:
     c.computeLocalAABB()
     d = rucoal.distance(e, rucoal.Transform3s(), c, at(2.0), req, rucoal.DistanceResult())
     assert d == pytest.approx(1.4)
+
+
+def test_contacts_keep_their_geometries() -> None:
+    """Contact.o1 is the queried geometry itself, alive while a contact or result holds it."""
+    box, sphere = rucoal.Box(1.0, 1.0, 1.0), rucoal.Sphere(0.5)
+    res = rucoal.CollisionResult()
+    rucoal.collide(
+        box, rucoal.Transform3s(), sphere, rucoal.Transform3s(), rucoal.CollisionRequest(), res
+    )
+    c = res.getContact(0)
+    assert c.o1 is box
+    assert c.o2 is sphere
+    del box, sphere
+    assert res.getContact(0).o1 == rucoal.Box(1.0, 1.0, 1.0)
+    res.clear()
+    assert c.o2 == rucoal.Sphere(0.5)
+    res.addContact(c)
+    assert res.getContact(0).o2 is c.o2
