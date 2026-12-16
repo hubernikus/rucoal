@@ -4,7 +4,17 @@ from types import ModuleType
 
 import numpy as np
 import pytest
-from _parity import REF, SHAPES, Obj, close, gjk_tol, random_rotation, transform
+from _parity import (
+    ANALYTIC_TOL_M,
+    REF,
+    SHAPES,
+    Obj,
+    close,
+    gjk_tol,
+    random_rotation,
+    same_point_sets,
+    transform,
+)
 
 
 def scattered(m: ModuleType, seed: int, unbounded: str | None = None) -> list[Obj]:
@@ -105,3 +115,33 @@ def test_boxes_read_at_query_time(impl: ModuleType, seed: int) -> None:
         rows.append([pair_mask(collect, objects, objects), pair_mask(one, objects[:1], objects)])
     assert any(rows[0][0]), "scene must contain candidate pairs"
     assert rows[1] == rows[0]
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_update_after_moves(impl: ModuleType, seed: int) -> None:
+    """update() after every object moved: the same contacts.
+
+    Their order follows the tree's shape, which in the reference depends on node addresses.
+    """
+    rows = []
+    for m in (REF, impl):
+        rng = np.random.default_rng(seed)
+        objects = [
+            m.CollisionObject(m.Sphere(r), transform(m, np.eye(3), np.zeros(3)))
+            for r in rng.uniform(0.05, 0.3, 60)
+        ]
+        mgr = manager(m, objects)
+        contacts = []
+        for _ in range(5):
+            for obj in objects:
+                obj.setTranslation(rng.uniform(-1, 1, 3))
+                obj.computeAABB()
+            mgr.update()
+            callback = m.CollisionCallBackDefault()
+            callback.data.request.num_max_contacts = 1000
+            mgr.collide(callback)
+            contacts.append([np.asarray(c.pos) for c in callback.data.result.getContacts()])
+        rows.append(contacts)
+    for ref, got in zip(*rows, strict=True):
+        assert ref, "scene must contain contacts"
+        same_point_sets(ref, got, ANALYTIC_TOL_M, "contact positions")

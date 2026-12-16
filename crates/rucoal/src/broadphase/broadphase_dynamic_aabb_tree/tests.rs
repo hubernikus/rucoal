@@ -248,6 +248,26 @@ fn update_and_unregister_follow_the_objects() {
     assert!(self_pairs(&m).is_empty());
 }
 
+#[test]
+fn update_refreshes_the_table_leaf_of_a_twice_registered_object() {
+    let obj = Obj::sphere(0, Vec3s::zeros(), 0.1);
+    let mut m = registered(&[obj.clone(), Obj::sphere(1, Vec3s::new(1.0, 0.0, 0.0), 0.1)]);
+    m.register_object(obj.clone());
+    let stale = obj.aabb();
+    obj.set_center(Vec3s::new(0.0, 2.0, 0.0));
+    m.update().expect("positive volumes");
+    let table_leaf = m.table[&obj];
+    assert_eq!(m.dtree.node(table_leaf).bv, obj.aabb());
+    let boxes: Vec<Aabb> = m
+        .dtree
+        .leaves_mut()
+        .filter(|(o, _)| o.id == 0)
+        .map(|(_, bv)| *bv)
+        .collect();
+    assert_eq!(boxes.len(), 2);
+    assert!(boxes.contains(&stale) && boxes.contains(&obj.aabb()));
+}
+
 fn obj_move(obj: &Obj, rng: &mut Rng) {
     obj.set_center(rng.point(1.0));
 }
