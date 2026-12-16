@@ -65,3 +65,10 @@ def test_shared_convex_follows_replaced_vertices(impl: ModuleType, *, share: boo
         points.append(np.asarray(model.convex.points()))
     close(points[0], points[1], 0.0, "convex points")
     close(points[0], 2.0 * TETRA_V if share else TETRA_V, 0.0, "coal convex points")
+
+
+def test_begin_model_counts_are_32_bit(impl: ModuleType) -> None:
+    """Counts past 32 bits raise OverflowError, as the unsigned int arguments do."""
+    for m in (REF, impl):
+        with pytest.raises(OverflowError):
+            m.BVHModelOBBRSS().beginModel(2**32, 0)

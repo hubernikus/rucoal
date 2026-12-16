@@ -11,7 +11,7 @@ use rucoal::bv::aabb::Aabb;
 use rucoal::collision::{
     AnyGeometryRef, CollisionGeometryRef, CollisionRequest, CollisionRequestFlag, CollisionResult,
     ComputeCollision, ComputeDistance, Contact, CpuTimes, DistanceRequest, DistanceResult,
-    compute_world_aabb,
+    GeometryId, compute_world_aabb,
 };
 use rucoal::math::{
     DUMMY_PRECISION, GjkConvergenceCriterion, GjkConvergenceCriterionType, GjkInitialGuess,
@@ -99,16 +99,31 @@ impl PyCpuTimes {
     }
 }
 
-/// Python `Contact`.
+/// Python `Contact`, with the Python geometries of `o1` and `o2`.
 #[pyclass(name = "Contact", module = "rucoal", eq)]
-#[derive(Clone, PartialEq)]
-pub(crate) struct PyContact(Contact);
+pub(crate) struct PyContact(Contact, [Option<Py<PyAny>>; 2]);
+
+impl PartialEq for PyContact {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
 
 #[pymethods]
 impl PyContact {
     #[new]
     fn new() -> Self {
-        Self(Contact::default())
+        Self(Contact::default(), [None, None])
+    }
+
+    #[getter]
+    fn o1(&self, py: Python<'_>) -> Option<Py<PyAny>> {
+        self.1[0].as_ref().map(|o| o.clone_ref(py))
+    }
+
+    #[getter]
+    fn o2(&self, py: Python<'_>) -> Option<Py<PyAny>> {
+        self.1[1].as_ref().map(|o| o.clone_ref(py))
     }
 
     #[getter]
@@ -335,15 +350,16 @@ const ENABLE_NEAREST_POINTS_DEPRECATED: &std::ffi::CStr = c"enable_nearest_point
 
 /// Defines a result class with the `QueryResult` attributes plus `methods`.
 macro_rules! query_result_class {
-    ($py:ident = $rust:ident, $name:literal, { $($methods:tt)* }) => {
+    ($py:ident = $rust:ident $(+ $extra:ty)?, $name:literal, { $($methods:tt)* }) => {
         #[pyclass(name = $name, module = "rucoal")]
-        pub(crate) struct $py(pub(crate) $rust);
+        #[derive(Default)]
+        pub(crate) struct $py(pub(crate) $rust $(, $extra)?);
 
         #[pymethods]
         impl $py {
             #[new]
             fn new() -> Self {
-                Self($rust::default())
+                Self::default()
             }
 
             #[getter]
@@ -518,46 +534,140 @@ query_request_class!(PyDistanceRequest = DistanceRequest, "DistanceRequest", {
     }
 });
 
-query_result_class!(PyCollisionResult = CollisionResult, "CollisionResult", {
-    #[pyo3(name = "isCollision")]
-    const fn is_collision(&self) -> bool {
-        self.0.is_collision()
+/// The Python geometries the contacts of a result refer to, sorted by id; holding them
+/// keeps the ids from being reused by other geometries.
+type ContactObjects = Vec<(GeometryId, Py<PyAny>)>;
+
+/// Whether a contact of `contacts` refers to geometry `id`.
+fn refers(contacts: &[Contact], id: GeometryId) -> bool {
+    contacts
+        .iter()
+        .any(|c| c.o1 == Some(id) || c.o2 == Some(id))
+}
+
+/// Results whose contacts give back the Python geometries of the query.
+pub(crate) trait KeepObjects {
+    /// The number of contacts, to pass to [`KeepObjects::keep_objects`] after a query.
+    fn num_contacts_before(&self) -> usize {
+        0
     }
 
-    #[pyo3(name = "numContacts")]
-    const fn num_contacts(&self) -> usize {
+    /// Keeps `objects`, the geometries of a query just run, by id, if the contacts added
+    /// after the first `before` refer to them; drops those no contact refers to if the
+    /// query cleared the result.
+    fn keep_objects(&mut self, _before: usize, _objects: [(GeometryId, &Bound<'_, PyAny>); 2]) {}
+
+    fn copy_objects(&mut self, _py: Python<'_>, _other: &Self) {}
+
+    fn clear_objects(&mut self) {}
+}
+
+impl KeepObjects for PyDistanceResult {}
+
+impl KeepObjects for PyCollisionResult {
+    fn num_contacts_before(&self) -> usize {
         self.0.num_contacts()
     }
 
-    #[pyo3(name = "addContact")]
-    fn add_contact(&mut self, c: &PyContact) {
-        self.0.add_contact(c.0);
+    fn keep_objects(&mut self, before: usize, objects: [(GeometryId, &Bound<'_, PyAny>); 2]) {
+        let contacts = self.0.contacts();
+        let added = contacts.get(before..).unwrap_or_else(|| {
+            self.1.retain(|(id, _)| refers(contacts, *id));
+            contacts
+        });
+        for (id, obj) in objects {
+            if refers(added, id) {
+                keep(&mut self.1, id, || obj.clone().unbind());
+            }
+        }
     }
 
-    #[pyo3(name = "getContact")]
-    fn get_contact(&self, i: usize) -> PyResult<PyContact> {
-        self.0.contact(i).map(|c| PyContact(*c)).map_err(py_error)
+    fn copy_objects(&mut self, py: Python<'_>, other: &Self) {
+        self.1 = other
+            .1
+            .iter()
+            .map(|(id, o)| (*id, o.clone_ref(py)))
+            .collect();
     }
 
-    #[pyo3(name = "getContacts")]
-    fn get_contacts(&self) -> Vec<PyContact> {
-        self.0.contacts().iter().map(|c| PyContact(*c)).collect()
+    fn clear_objects(&mut self) {
+        self.1.clear();
+    }
+}
+
+/// Adds `obj()` to `objects` under `id` unless it holds `id` already.
+fn keep(objects: &mut ContactObjects, id: GeometryId, obj: impl FnOnce() -> Py<PyAny>) {
+    if let Err(i) = objects.binary_search_by_key(&id, |(i, _)| *i) {
+        objects.insert(i, (id, obj()));
+    }
+}
+
+impl PyCollisionResult {
+    fn object(&self, py: Python<'_>, id: Option<GeometryId>) -> Option<Py<PyAny>> {
+        let i = self.1.binary_search_by_key(&id?, |(i, _)| *i).ok()?;
+        Some(self.1[i].1.clone_ref(py))
     }
 
-    fn clear(&mut self) {
-        self.0.clear();
+    fn contact(&self, py: Python<'_>, c: &Contact) -> PyContact {
+        PyContact(*c, [self.object(py, c.o1), self.object(py, c.o2)])
     }
+}
 
-    #[getter]
-    const fn distance_lower_bound(&self) -> f64 {
-        self.0.distance_lower_bound
-    }
+query_result_class!(
+    PyCollisionResult = CollisionResult + ContactObjects,
+    "CollisionResult",
+    {
+        #[pyo3(name = "isCollision")]
+        const fn is_collision(&self) -> bool {
+            self.0.is_collision()
+        }
 
-    #[setter]
-    const fn set_distance_lower_bound(&mut self, v: f64) {
-        self.0.distance_lower_bound = v;
+        #[pyo3(name = "numContacts")]
+        const fn num_contacts(&self) -> usize {
+            self.0.num_contacts()
+        }
+
+        #[pyo3(name = "addContact")]
+        fn add_contact(&mut self, py: Python<'_>, c: &PyContact) {
+            self.0.add_contact(c.0);
+            for (id, obj) in [c.0.o1, c.0.o2].into_iter().zip(&c.1) {
+                if let (Some(id), Some(obj)) = (id, obj) {
+                    keep(&mut self.1, id, || obj.clone_ref(py));
+                }
+            }
+        }
+
+        #[pyo3(name = "getContact")]
+        fn get_contact(&self, py: Python<'_>, i: usize) -> PyResult<PyContact> {
+            let c = self.0.contact(i).map_err(py_error)?;
+            Ok(self.contact(py, c))
+        }
+
+        #[pyo3(name = "getContacts")]
+        fn get_contacts(&self, py: Python<'_>) -> Vec<PyContact> {
+            self.0
+                .contacts()
+                .iter()
+                .map(|c| self.contact(py, c))
+                .collect()
+        }
+
+        fn clear(&mut self) {
+            self.0.clear();
+            self.1.clear();
+        }
+
+        #[getter]
+        const fn distance_lower_bound(&self) -> f64 {
+            self.0.distance_lower_bound
+        }
+
+        #[setter]
+        const fn set_distance_lower_bound(&mut self, v: f64) {
+            self.0.distance_lower_bound = v;
+        }
     }
-});
+);
 
 query_result_class!(PyDistanceResult = DistanceResult, "DistanceResult", {
     #[getter]
@@ -795,15 +905,19 @@ fn collide(args: &Bound<'_, PyTuple>) -> PyResult<usize> {
     let (g1, tf1, g2, tf2, request, result) =
         query_args::<PyCollisionRequest, PyCollisionResult>("collide", args)?;
     let (b1, b2) = (Borrowed::new(&g1)?, Borrowed::new(&g2)?);
-    rucoal::collision::collide(
+    let ids = (b1.as_ref().geometry.id(), b2.as_ref().geometry.id());
+    let mut result = result.borrow_mut();
+    let before = result.num_contacts_before();
+    let ret = rucoal::collision::collide(
         b1.as_ref(),
         &tf1,
         b2.as_ref(),
         &tf2,
         &mut request.borrow_mut().0,
-        &mut result.borrow_mut().0,
-    )
-    .map_err(py_error)
+        &mut result.0,
+    );
+    result.keep_objects(before, [(ids.0, &g1), (ids.1, &g2)]);
+    ret.map_err(py_error)
 }
 
 /// `distance(o1, o2, request, result)` on objects or
@@ -866,13 +980,18 @@ macro_rules! compute_class {
                 );
                 let mut query = $rust::new(b1.as_ref(), b2.as_ref()).map_err(py_error)?;
                 query.solver = std::mem::take(&mut self.solver);
-                let ret = query.call(
-                    &tf1.0,
-                    &tf2.0,
-                    &mut request.borrow_mut().0,
-                    &mut result.borrow_mut().0,
-                );
+                let ids = (b1.as_ref().geometry.id(), b2.as_ref().geometry.id());
+                let mut result = result.borrow_mut();
+                let before = result.num_contacts_before();
+                let ret = query.call(&tf1.0, &tf2.0, &mut request.borrow_mut().0, &mut result.0);
                 self.solver = query.solver;
+                result.keep_objects(
+                    before,
+                    [
+                        (ids.0, self.o1.bind(py).as_any()),
+                        (ids.1, self.o2.bind(py).as_any()),
+                    ],
+                );
                 ret.map_err(py_error)
             }
         }

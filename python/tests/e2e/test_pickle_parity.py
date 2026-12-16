@@ -1,5 +1,6 @@
 """Pickled shapes, transforms and bounding boxes come back equal, with coal's values."""
 
+import copy
 import pickle
 from types import ModuleType
 
@@ -56,3 +57,25 @@ def test_aabb(impl: ModuleType) -> None:
     assert got == impl.AABB(lo, hi)
     close(ref.min_, got.min_, EXACT, "min_")
     close(ref.max_, got.max_, EXACT, "max_")
+
+
+UNPICKLABLE = {
+    "OcTree": lambda m: m.OcTree(0.1),
+    "CollisionRequest": lambda m: m.CollisionRequest(),
+    "DistanceResult": lambda m: m.DistanceResult(),
+    "Contact": lambda m: m.Contact(),
+    "CollisionObject": lambda m: m.CollisionObject(m.Sphere(1.0)),
+    "DynamicAABBTreeCollisionManager": lambda m: m.DynamicAABBTreeCollisionManager(),
+    "GJK": lambda m: m.GJK(10, 1e-6),
+}
+
+
+@pytest.mark.parametrize("name", UNPICKLABLE)
+def test_unpicklable_raises_runtime_error(impl: ModuleType, name: str) -> None:
+    """Classes without pickle support raise RuntimeError on pickling and copying."""
+    for m in (REF, impl):
+        obj = UNPICKLABLE[name](m)
+        with pytest.raises(RuntimeError, match="Pickling of"):
+            pickle.dumps(obj)
+        with pytest.raises(RuntimeError, match="Pickling of"):
+            copy.deepcopy(obj)

@@ -119,3 +119,15 @@ def test_pickle_round_trip() -> None:
     assert copy == c
     assert copy.num_polygons == c.num_polygons
     assert copy.getSweptSphereRadius() == pytest.approx(0.05)
+
+
+def test_empty_convex_raises_in_queries() -> None:
+    """Queries on a convex without points raise ValueError instead of reading no vertex."""
+    empty, sphere, tf = rucoal.Convex(), rucoal.Sphere(1.0), rucoal.Transform3s()
+    for a, b in [(empty, sphere), (sphere, empty)]:
+        with pytest.raises(ValueError, match="no points"):
+            rucoal.collide(a, tf, b, tf, rucoal.CollisionRequest(), rucoal.CollisionResult())
+        with pytest.raises(ValueError, match="no points"):
+            rucoal.distance(a, tf, b, tf, rucoal.DistanceRequest(), rucoal.DistanceResult())
+        with pytest.raises(ValueError, match="no points"):
+            rucoal.MinkowskiDiff().set(a, b)

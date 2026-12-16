@@ -22,8 +22,8 @@ use rucoal::collision::CollisionObject;
 
 use crate::bv::PyAabb;
 use crate::collision::{
-    Borrowed, PyCollisionObject, PyCollisionRequest, PyCollisionResult, PyDistanceRequest,
-    PyDistanceResult,
+    Borrowed, KeepObjects, PyCollisionObject, PyCollisionRequest, PyCollisionResult,
+    PyDistanceRequest, PyDistanceResult,
 };
 use crate::py_error;
 use crate::shape::{PyHalfspace, PyPlane};
@@ -149,9 +149,11 @@ macro_rules! data_class {
             /// Copies the values of `other` into this data.
             fn assign(&mut self, py: Python<'_>, other: &Self) {
                 let req = other.request.bind(py).borrow().0.clone();
-                let res = other.result.bind(py).borrow().0.clone();
+                let other_res = other.result.bind(py).borrow();
                 self.request.bind(py).borrow_mut().0 = req;
-                self.result.bind(py).borrow_mut().0 = res;
+                let mut res = self.result.bind(py).borrow_mut();
+                res.0 = other_res.0.clone();
+                res.copy_objects(py, &other_res);
                 self.done = other.done;
             }
         }
@@ -162,7 +164,7 @@ macro_rules! data_class {
             fn new(py: Python<'_>) -> PyResult<Self> {
                 Ok(Self {
                     request: Py::new(py, $req(Default::default()))?,
-                    result: Py::new(py, $res(Default::default()))?,
+                    result: Py::new(py, $res::default())?,
                     done: false,
                 })
             }
@@ -185,12 +187,18 @@ macro_rules! data_class {
 
             #[setter]
             fn set_result(&self, py: Python<'_>, v: &Bound<'_, $res>) {
-                let value = v.borrow().0.clone();
-                self.result.bind(py).borrow_mut().0 = value;
+                if v.is(&self.result) {
+                    return;
+                }
+                let value = v.borrow();
+                let mut res = self.result.bind(py).borrow_mut();
+                res.0 = value.0.clone();
+                res.copy_objects(py, &value);
             }
 
             fn clear(&mut self, py: Python<'_>) {
                 self.with(py, $rust::clear);
+                self.result.bind(py).borrow_mut().clear_objects();
             }
         }
     };
@@ -275,9 +283,30 @@ impl PyCollisionCallBackDefault {
         o1: &Py<PyCollisionObject>,
         o2: &Py<PyCollisionObject>,
     ) -> PyResult<bool> {
-        self.data.bind(py).borrow_mut().with(py, |data| {
-            with_objects(py, o1, o2, |a, b| default_collision_function(a, b, data))
-        })
+        let mut data = self.data.bind(py).borrow_mut();
+        let result = data.result.clone_ref(py);
+        let before = result.bind(py).borrow().num_contacts_before();
+        let mut ids = None;
+        let ret = data.with(py, |data| {
+            with_objects(py, o1, o2, |a, b| {
+                ids = Some((
+                    a.collision_geometry().geometry.id(),
+                    b.collision_geometry().geometry.id(),
+                ));
+                default_collision_function(a, b, data)
+            })
+        });
+        if let Some((id1, id2)) = ids {
+            let (o1, o2) = (o1.bind(py).borrow(), o2.bind(py).borrow());
+            result.bind(py).borrow_mut().keep_objects(
+                before,
+                [
+                    (id1, o1.geometry.bind(py).as_any()),
+                    (id2, o2.geometry.bind(py).as_any()),
+                ],
+            );
+        }
+        ret
     }
 }
 

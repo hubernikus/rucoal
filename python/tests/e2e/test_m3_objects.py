@@ -1,5 +1,6 @@
 """M3: CollisionObject queries, functors and the dynamic AABB tree broadphase match coal."""
 
+from collections.abc import Callable
 from types import ModuleType
 
 import numpy as np
@@ -191,3 +192,57 @@ def test_broadphase_distance(impl: ModuleType, seed: int) -> None:
         distances.append(callback.data.result.min_distance)
     assert distances[0] > 0
     close(distances[0], distances[1], gjk_tol(REF.DistanceRequest()), "min distance")
+
+
+def owner(o: Obj, geometries: list[Obj]) -> int:
+    """Index of the geometry o is, found by changing o and seeing which one changes."""
+    if hasattr(o, "setSweptSphereRadius"):
+        o.setSweptSphereRadius(0.25)
+        radii = [
+            g.getSweptSphereRadius() if hasattr(g, "getSweptSphereRadius") else 0
+            for g in geometries
+        ]
+        o.setSweptSphereRadius(0.0)
+        return radii.index(0.25)
+    return next(i for i, g in enumerate(geometries) if type(g) is type(o))
+
+
+def contact_owner_rows(m: ModuleType) -> dict[str, list[int]]:
+    """Which input geometries Contact.o1 and Contact.o2 are for each way of colliding."""
+    from test_m2_meshes import bvh  # noqa: PLC0415 -- shared test mesh
+
+    box, sphere, mesh = m.Box(1.0, 1.0, 1.0), m.Sphere(0.5), bvh(m, "BVHModelOBBRSS", "box")
+    geometries = [box, sphere, mesh]
+    tf1, tf2 = m.Transform3s(), transform(m, np.eye(3), np.array([0.6, 0.0, 0.0]))
+    rows = {}
+
+    def record(name: str, query: Callable[[Obj], object]) -> Obj:
+        res = m.CollisionResult()
+        query(res)
+        c = res.getContact(0)
+        rows[name] = [owner(c.o1, geometries), owner(c.o2, geometries)]
+        return c
+
+    c = record("geometries", lambda r: m.collide(box, tf1, sphere, tf2, m.CollisionRequest(), r))
+    record("swapped", lambda r: m.collide(sphere, tf2, box, tf1, m.CollisionRequest(), r))
+    o1, o2 = m.CollisionObject(box, tf1), m.CollisionObject(mesh, tf2)
+    record("objects", lambda r: m.collide(o1, o2, m.CollisionRequest(), r))
+    record("shape mesh", lambda r: m.collide(sphere, tf1, mesh, tf2, m.CollisionRequest(), r))
+    record("mesh shape", lambda r: m.collide(mesh, tf1, sphere, tf2, m.CollisionRequest(), r))
+    record("functor", lambda r: m.ComputeCollision(sphere, box)(tf1, tf2, m.CollisionRequest(), r))
+    record("added", lambda r: r.addContact(c))
+    manager = m.DynamicAABBTreeCollisionManager()
+    for obj in (m.CollisionObject(sphere, tf1), m.CollisionObject(box, tf2)):
+        manager.registerObject(obj)
+    manager.setup()
+    callback = m.CollisionCallBackDefault()
+    manager.collide(callback)
+    record("broadphase", lambda r: r.addContact(callback.data.result.getContact(0)))
+    rows["broadphase"].sort()
+    rows["default"] = [int(m.Contact().o1 is None), int(m.Contact().o2 is None)]
+    return rows
+
+
+def test_contact_objects(impl: ModuleType) -> None:
+    """Contact.o1 and Contact.o2 are the queried geometries, not copies, in reference order."""
+    assert contact_owner_rows(impl) == contact_owner_rows(REF)

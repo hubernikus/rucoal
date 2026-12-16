@@ -314,3 +314,77 @@ def test_height_field(impl: ModuleType, kind: str, order: str, *, functor: bool)
             g1, tf1, g2, tf2 = g2, tf2, g1, tf1
         rows.append(run_patches(m, g1, tf1, g2, tf2, functor=functor))
     compare(*rows, point_tol(REF.CollisionRequest().gjk_tolerance), f"{kind} {order}")
+
+
+def box_collision(m: ModuleType) -> tuple[Obj, Obj]:
+    """Return a unit box and the collision result of it with itself."""
+    box, tf = m.Box(1.0, 1.0, 1.0), m.Transform3s()
+    cres = m.CollisionResult()
+    m.collide(box, tf, box, tf, m.CollisionRequest(), cres)
+    return box, cres
+
+
+OVERSIZED = {
+    "patch past the maximal size": (RuntimeError, lambda m: m.ContactPatch(2**62)),
+    "patch": (MemoryError, lambda m: m.ContactPatch(2**58)),
+    "patches past the maximal size": (
+        RuntimeError,
+        lambda m: m.ContactPatchResult(m.ContactPatchRequest(2**58)),
+    ),
+    "patches": (MemoryError, lambda m: m.ContactPatchResult(m.ContactPatchRequest(2**52))),
+    "samples": (MemoryError, lambda m: m.ContactPatchResult(m.ContactPatchRequest(1, 2**52))),
+    "set": (MemoryError, lambda m: m.ContactPatchResult().set(m.ContactPatchRequest(1, 2**52))),
+    "function": (
+        MemoryError,
+        lambda m: m.computeContactPatch(
+            box_collision(m)[0],
+            m.Transform3s(),
+            box_collision(m)[0],
+            m.Transform3s(),
+            box_collision(m)[1],
+            m.ContactPatchRequest(1, 2**52),
+            m.ContactPatchResult(),
+        ),
+    ),
+    "functor": (
+        MemoryError,
+        lambda m: m.ComputeContactPatch(box_collision(m)[0], box_collision(m)[0])(
+            m.Transform3s(),
+            m.Transform3s(),
+            box_collision(m)[1],
+            m.ContactPatchRequest(1, 2**52),
+            m.ContactPatchResult(),
+        ),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", OVERSIZED)
+def test_oversized_storage_raises(impl: ModuleType, case: str) -> None:
+    """Storage too large to allocate raises the reference's exception instead of aborting."""
+    error, make = OVERSIZED[case]
+    for m in (REF, impl):
+        with pytest.raises(error):
+            make(m)
+
+
+def frame_rows(m: ModuleType) -> list[list[float]]:
+    """Return a patch's frame after changes through a held reference and assignment."""
+    p = m.ContactPatch()
+    tf = p.tf
+    tf.setTranslation(np.array([0.0, 0.0, 1.0]))
+    p.addPoint(np.array([0.5, 0.25, 7.0]))
+    rows = [list(p.getPoint(0)), list(p.tf.getTranslation())]
+    p.tf = m.Transform3s(np.eye(3), np.array([0.0, 0.0, 2.0]))
+    rows.append(list(tf.getTranslation()))
+    p.clear()
+    rows.append(list(tf.getTranslation()))
+    del p
+    tf.setTranslation(np.array([0.0, 0.0, 3.0]))
+    rows.append(list(tf.getTranslation()))
+    return rows
+
+
+def test_patch_frame_is_a_reference(impl: ModuleType) -> None:
+    """`patch.tf` is the patch's frame, not a copy, and outlives the patch."""
+    assert frame_rows(impl) == frame_rows(REF)

@@ -7,8 +7,8 @@ use rucoal::bv::obbrss::Obbrss;
 use rucoal::bvh::BvhModel;
 use rucoal::collision::{
     CollisionGeometry, CollisionGeometryRef, CollisionRequest, CollisionRequestFlag,
-    CollisionResult, ContactPatchRequest, ContactPatchResult, DistanceRequest, DistanceResult,
-    GeometryId, NodeType, collide, compute_contact_patch, distance,
+    CollisionResult, ComputeContactPatch, ContactPatchRequest, ContactPatchResult, DistanceRequest,
+    DistanceResult, GeometryId, NodeType, collide, compute_contact_patch, distance,
 };
 use rucoal::hfield::HeightField;
 use rucoal::math::{MatrixXs, Transform3s, Triangle, Vec3s};
@@ -248,6 +248,24 @@ fn octree_contact_patches_are_not_implemented() {
     let none = CollisionResult::default();
     assert!(compute_contact_patch(&t, &id, &b, &id, &none, &req, &mut patches).is_ok());
     assert_eq!(t.node_type(), NodeType::GeomOctree);
+}
+
+#[test]
+fn octree_contact_patch_functor_reports_the_error() {
+    let t = cube();
+    let b = Box::new(0.3, 0.3, 0.3);
+    let id = Transform3s::identity();
+    let mut res = CollisionResult::default();
+    collide(&t, &id, &b, &id, &mut contacts(), &mut res).unwrap();
+    let req = ContactPatchRequest::default();
+    let mut patches = ContactPatchResult::new(&req);
+    let mut functor = ComputeContactPatch::new(&t, &b).unwrap();
+    let err = functor
+        .try_call(&id, &id, &res, &req, &mut patches)
+        .unwrap_err();
+    assert!(matches!(err, Error::UnsupportedContactPatchPair { .. }));
+    functor.call(&id, &id, &res, &req, &mut patches);
+    assert_eq!(patches.num_contact_patches(), 0);
 }
 
 #[test]

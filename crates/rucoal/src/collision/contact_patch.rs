@@ -623,7 +623,9 @@ fn run(
 ///
 /// # Errors
 /// [`Error::UnsupportedContactPatchPair`] for a pair of types without a contact patch
-/// query, and for any pair with an octree that collides.
+/// query, and for any pair with an octree that collides;
+/// [`Error::InvalidArgument`] if a geometry lacks the data a query needs, see
+/// [`AnyGeometryRef::missing_data`].
 pub fn compute_contact_patch<'a, 'b>(
     o1: impl Into<CollisionGeometryRef<'a>>,
     tf1: &Transform3s,
@@ -691,7 +693,9 @@ impl<'a> ComputeContactPatch<'a> {
     /// Query between `o1` and `o2`.
     ///
     /// # Errors
-    /// [`Error::UnsupportedPair`] for a pair of types without a contact patch query.
+    /// [`Error::UnsupportedPair`] for a pair of types without a contact patch query;
+    /// [`Error::InvalidArgument`] if a geometry lacks the data a query needs, see
+    /// [`AnyGeometryRef::missing_data`].
     pub fn new(
         o1: impl Into<CollisionGeometryRef<'a>>,
         o2: impl Into<CollisionGeometryRef<'a>>,
@@ -706,8 +710,10 @@ impl<'a> ComputeContactPatch<'a> {
         })
     }
 
-    /// Patches of the geometries at `tf1` and `tf2`, as [`compute_contact_patch`]; a pair
-    /// with an octree gets none, see [`Self::try_call`].
+    /// Patches of the geometries at `tf1` and `tf2`, as [`compute_contact_patch`].
+    ///
+    /// A colliding pair with an octree has no contact patch query and gets no patches
+    /// without an error; use [`Self::try_call`] to get that error.
     pub fn call(
         &mut self,
         tf1: &Transform3s,

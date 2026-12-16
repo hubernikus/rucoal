@@ -253,8 +253,9 @@ fn run(
 /// `request`.
 ///
 /// # Errors
-/// [`Error::UnsupportedPair`] for a pair of types without a distance query; the errors of
-/// the query.
+/// [`Error::UnsupportedPair`] for a pair of types without a distance query;
+/// [`Error::InvalidArgument`] if a geometry lacks the data a query needs, see
+/// [`AnyGeometryRef::missing_data`]; the errors of the query.
 pub fn distance<'a, 'b>(
     o1: impl Into<CollisionGeometryRef<'a>>,
     tf1: &Transform3s,
@@ -305,7 +306,9 @@ impl<'a> ComputeDistance<'a> {
     /// Query between `o1` and `o2`.
     ///
     /// # Errors
-    /// [`Error::UnsupportedPair`] for a pair of types without a distance query.
+    /// [`Error::UnsupportedPair`] for a pair of types without a distance query;
+    /// [`Error::InvalidArgument`] if a geometry lacks the data a query needs, see
+    /// [`AnyGeometryRef::missing_data`].
     pub fn new(
         o1: impl Into<CollisionGeometryRef<'a>>,
         o2: impl Into<CollisionGeometryRef<'a>>,

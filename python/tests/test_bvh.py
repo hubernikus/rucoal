@@ -11,6 +11,7 @@ import rucoal
 TETRA_V = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
 TETRA_T = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]
 OK = 0
+INCORRECT_DATA = -7
 TETRA_NODES = 7
 
 
@@ -173,3 +174,36 @@ def test_mesh_loaders_build_models(tmp_path: Path) -> None:
         rucoal.MeshLoader().load(tmp_path / "missing.obj")
     with pytest.raises(ValueError, match="Unhandled"):
         rucoal.MeshLoader(rucoal.NODE_TYPE.GEOM_BOX).load(path)
+
+
+@pytest.mark.parametrize("cls", [rucoal.BVHModelOBB, rucoal.BVHModelOBBRSS])
+def test_triangles_indexing_missing_vertices(cls: type[rucoal.BVHModelBase]) -> None:
+    """Building fails with BVH_ERR_INCORRECT_DATA; the unbuilt model raises in queries."""
+    m = cls()
+    assert m.beginModel() == OK
+    assert m.addVertices(TETRA_V[:3].tolist()) == OK
+    assert m.addTriangles([[0, 1, 3]]) == OK
+    assert m.endModel() == INCORRECT_DATA
+    assert m.build_state == rucoal.BVHBuildState.BVH_BUILD_STATE_BEGUN
+    assert m.computeVolume() == 0.0
+    tf = rucoal.Transform3s()
+    with pytest.raises(ValueError, match="not built"):
+        rucoal.collide(
+            m, tf, rucoal.Sphere(1.0), tf, rucoal.CollisionRequest(), rucoal.CollisionResult()
+        )
+    with pytest.raises(ValueError, match="not built"):
+        rucoal.distance(
+            rucoal.Sphere(1.0), tf, m, tf, rucoal.DistanceRequest(), rucoal.DistanceResult()
+        )
+
+
+def test_unbuilt_model_raises_in_queries() -> None:
+    """Triangles without a built hierarchy raise ValueError in queries."""
+    m = rucoal.BVHModelOBBRSS()
+    assert m.beginModel() == OK
+    assert m.addSubModel(TETRA_V.tolist(), TETRA_T) == OK
+    tf, sphere = rucoal.Transform3s(), rucoal.Sphere(1.0)
+    with pytest.raises(ValueError, match="not built"):
+        rucoal.collide(sphere, tf, m, tf, rucoal.CollisionRequest(), rucoal.CollisionResult())
+    with pytest.raises(ValueError, match="not built"):
+        rucoal.ComputeDistance(m, sphere)

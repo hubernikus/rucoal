@@ -8,7 +8,7 @@ use crate::bv::kios::Kios;
 use crate::bv::obb::Obb;
 use crate::bv::obbrss::Obbrss;
 use crate::bv::rss::Rss;
-use crate::bvh::{AnyBvhModel, BvhModel};
+use crate::bvh::{AnyBvhModel, BvhModel, BvhModelType};
 use crate::hfield::HeightField;
 use crate::math::{DUMMY_PRECISION, Matrix3s, Transform3s, Vec3s};
 use crate::octree::OcTree;
@@ -153,7 +153,7 @@ impl NodeType {
 ///
 /// It is the address of the geometry's data: equal ids mean the same geometry while it
 /// lives and does not move. It cannot be turned back into a reference.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GeometryId(usize);
 
 impl GeometryId {
@@ -318,6 +318,19 @@ impl AnyGeometryRef<'_> {
     pub fn mesh_aabb_local(self) -> Option<Aabb> {
         with_mesh!(self, _s => None, m => Some(m.base.aabb_local), h => Some(h.base.aabb_local),
             o => Some(o.base.aabb_local))
+    }
+
+    /// Why no query can run on the geometry: a convex polytope without points, a triangle
+    /// mesh whose hierarchy is not built, or a height field without cells.
+    #[must_use]
+    pub fn missing_data(self) -> Option<&'static str> {
+        with_mesh!(self,
+            s => matches!(s, AnyShapeRef::Convex(c) if c.num_points == 0)
+                .then_some("The convex polytope has no points."),
+            m => (m.base.model_type() == BvhModelType::Triangles && m.get_num_bvs() == 0)
+                .then_some("The BVH model is not built: call endModel first."),
+            h => h.nodes().is_empty().then_some("The height field has no cells."),
+            _o => None)
     }
 
     /// Whether a height field or octree is neither occupied nor free; `false` for shapes

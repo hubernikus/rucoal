@@ -235,6 +235,10 @@ class CPUTimes:
     def clear(self) -> None: ...
 
 class Contact:
+    @property
+    def o1(self) -> CollisionGeometry | None: ...
+    @property
+    def o2(self) -> CollisionGeometry | None: ...
     b1: int
     b2: int
     normal: list[float]

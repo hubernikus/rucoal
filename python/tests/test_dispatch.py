@@ -1,5 +1,7 @@
 """collide/distance dispatch, CollisionObject and the CollisionGeometry attributes."""
 
+import sys
+
 import pytest
 
 import rucoal
@@ -116,3 +118,43 @@ def test_bounding_volume_guess_needs_local_boxes() -> None:
     c.computeLocalAABB()
     d = rucoal.distance(e, rucoal.Transform3s(), c, at(2.0), req, rucoal.DistanceResult())
     assert d == pytest.approx(1.4)
+
+
+def test_contacts_keep_their_geometries() -> None:
+    """Contact.o1 is the queried geometry itself, alive while a contact or result holds it."""
+    box, sphere = rucoal.Box(1.0, 1.0, 1.0), rucoal.Sphere(0.5)
+    res = rucoal.CollisionResult()
+    rucoal.collide(
+        box, rucoal.Transform3s(), sphere, rucoal.Transform3s(), rucoal.CollisionRequest(), res
+    )
+    c = res.getContact(0)
+    assert c.o1 is box
+    assert c.o2 is sphere
+    del box, sphere
+    assert res.getContact(0).o1 == rucoal.Box(1.0, 1.0, 1.0)
+    res.clear()
+    assert c.o2 == rucoal.Sphere(0.5)
+    res.addContact(c)
+    assert res.getContact(0).o2 is c.o2
+
+
+def test_broadphase_contacts_keep_their_geometries() -> None:
+    """Each broadphase contact gives back its pair, and init releases the geometries."""
+    spheres = [rucoal.Sphere(0.4 + 0.01 * i) for i in range(6)]
+    manager = rucoal.DynamicAABBTreeCollisionManager()
+    for i, s in enumerate(spheres):
+        manager.registerObject(rucoal.CollisionObject(s, at(0.7 * i)))
+    manager.setup()
+    callback = rucoal.CollisionCallBackDefault()
+    callback.data.request.num_max_contacts = 100
+    manager.collide(callback)
+    contacts = callback.data.result.getContacts()
+    ids = [id(s) for s in spheres]
+    pairs = sorted(sorted((ids.index(id(c.o1)), ids.index(id(c.o2)))) for c in contacts)
+    assert pairs == [[i, i + 1] for i in range(5)]
+    del contacts
+    held = sys.getrefcount(spheres[0])
+    callback.init()
+    released = sys.getrefcount(spheres[0])
+    assert callback.data.result.numContacts() == 0
+    assert released == held - 1
