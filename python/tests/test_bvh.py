@@ -98,6 +98,15 @@ def test_numpy_arrays_build_as_lists() -> None:
         m.addVertices(np.zeros((2, 4)))
 
 
+def test_non_native_byte_order_arrays_build_as_lists() -> None:
+    """Byte-swapped numpy arrays give the same model as nested lists."""
+    m = rucoal.BVHModelOBBRSS()
+    m.beginModel()
+    assert m.addSubModel(TETRA_V.astype(">f8"), np.array(TETRA_T, dtype=">i8")) == OK
+    assert m.endModel() == OK
+    assert m == tetra(rucoal.BVHModelOBBRSS)
+
+
 def test_replace_and_local_aabb() -> None:
     """Replaced vertices move the local AABB."""
     m = tetra(rucoal.BVHModelOBBRSS)

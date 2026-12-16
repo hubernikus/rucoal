@@ -142,7 +142,14 @@ fn array_rows<T: Element>(obj: &Bound<'_, PyAny>) -> Option<Vec<[T; 3]>> {
         return None;
     }
     let buf = PyBuffer::<T>::get(obj).ok()?;
-    if buf.shape().len() != 2 || buf.shape()[1] != 3 {
+    // The buffer's element check takes '>' for native order on little-endian hosts, so any
+    // byte-order prefix, which numpy writes only for non-native arrays, takes the generic path.
+    let native = buf
+        .format()
+        .to_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphabetic);
+    if !native || buf.shape().len() != 2 || buf.shape()[1] != 3 {
         return None;
     }
     Some(buf.to_vec(py).ok()?.as_chunks::<3>().0.to_vec())
