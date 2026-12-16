@@ -80,3 +80,8 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+// Compiles and runs the README examples as doc tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+struct ReadmeDoctests;

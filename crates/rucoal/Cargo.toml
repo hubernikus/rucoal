@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "../../README.md"
 keywords = ["collision", "distance", "gjk", "bvh", "robotics"]
 categories = ["science::robotics", "mathematics", "simulation"]
 exclude = ["tests"]
