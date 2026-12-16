@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+keywords = ["collision", "distance", "gjk", "bvh", "robotics"]
+categories = ["science::robotics", "mathematics", "simulation"]
+exclude = ["tests"]
 
 [dependencies]
 nalgebra.workspace = true
