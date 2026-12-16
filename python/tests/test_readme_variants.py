@@ -67,3 +67,12 @@ def test_accepts_unspaced_markers() -> None:
     text = "a\n<!--python-only-->\npip\n<!--/python-only-->\n"
     out = readme_variants.variant(text, {"python-only"})
     assert out == readme_variants.HEADER + "a\n"
+
+
+def test_keeps_markers_and_blank_lines_in_code_fences() -> None:
+    """Code fences pass through verbatim, blank lines and marker look-alikes included."""
+    code = "```md\n<!-- python-only -->\na\n\n\n\nb\n```\n"
+    out = readme_variants.variant(
+        code + "<!-- python-only -->\npip\n<!-- /python-only -->\n", {"python-only"}
+    )
+    assert out == readme_variants.HEADER + code
