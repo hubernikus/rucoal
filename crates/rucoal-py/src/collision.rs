@@ -958,9 +958,9 @@ fn query_args<'py, Req: PyClass, Res: PyClass>(
         }
         6 => (
             item(0)?,
-            item(1)?.cast::<PyTransform3s>()?.borrow().0,
+            item(1)?.cast::<PyTransform3s>()?.get().get(),
             item(2)?,
-            item(3)?.cast::<PyTransform3s>()?.borrow().0,
+            item(3)?.cast::<PyTransform3s>()?.get().get(),
         ),
         n => {
             return Err(PyTypeError::new_err(format!(
@@ -1051,8 +1051,8 @@ macro_rules! compute_class {
             fn __call__(
                 &mut self,
                 py: Python<'_>,
-                tf1: PyRef<'_, PyTransform3s>,
-                tf2: PyRef<'_, PyTransform3s>,
+                tf1: &PyTransform3s,
+                tf2: &PyTransform3s,
                 request: &Bound<'_, $req>,
                 result: &Bound<'_, $res>,
             ) -> PyResult<$ret> {
@@ -1065,7 +1065,12 @@ macro_rules! compute_class {
                 let ids = (b1.as_ref().geometry.id(), b2.as_ref().geometry.id());
                 let mut result = result.borrow_mut();
                 let before = result.num_contacts_before();
-                let ret = query.call(&tf1.0, &tf2.0, &mut request.borrow_mut().0, &mut result.0);
+                let ret = query.call(
+                    &tf1.get(),
+                    &tf2.get(),
+                    &mut request.borrow_mut().0,
+                    &mut result.0,
+                );
                 self.solver = query.solver;
                 result.keep_objects(
                     before,
@@ -1138,7 +1143,7 @@ impl PyCollisionObject {
         };
         let tf = match args.as_slice() {
             [] => Transform3s::identity(),
-            [tf] => tf.cast::<PyTransform3s>()?.borrow().0,
+            [tf] => tf.cast::<PyTransform3s>()?.get().get(),
             [r, t] => Transform3s::new(mat3(r.extract()?), vec3(t.extract()?)),
             _ => {
                 return Err(PyTypeError::new_err(format!(
@@ -1206,12 +1211,12 @@ impl PyCollisionObject {
 
     #[pyo3(name = "getTransform")]
     fn get_transform(&self) -> PyTransform3s {
-        PyTransform3s(self.tf)
+        self.tf.into()
     }
 
     #[pyo3(name = "setTransform")]
-    fn set_transform(&mut self, tf: &Bound<'_, PyTransform3s>) {
-        self.tf = tf.borrow().0;
+    fn set_transform(&mut self, tf: &PyTransform3s) {
+        self.tf = tf.get();
     }
 
     #[pyo3(name = "isIdentityTransform")]

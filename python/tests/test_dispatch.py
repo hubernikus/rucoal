@@ -185,3 +185,36 @@ def test_abstract_constructor_error_is_a_type_error() -> None:
         with pytest.raises(RuntimeError) as error:
             cls()
         assert isinstance(error.value, TypeError)
+
+
+def test_transform_mutation_and_aliasing() -> None:
+    """Changes to a transform reach every holder of it; copies and objects stay put."""
+    s1, s2 = rucoal.Sphere(0.5), rucoal.Sphere(0.5)
+    tf1, tf2 = rucoal.Transform3s(), at(2.0)
+    copy, alias = rucoal.Transform3s(tf2), tf2
+    obj = rucoal.CollisionObject(s2, tf2)
+    req, res = rucoal.CollisionRequest(), rucoal.CollisionResult()
+    query = rucoal.ComputeCollision(s1, s2)
+    assert not query(tf1, tf2, req, res)
+    alias.setTranslation([0.5, 0.0, 0.0])
+    assert tf2.getTranslation() == [0.5, 0.0, 0.0]
+    assert copy.getTranslation() == [2.0, 0.0, 0.0]
+    assert list(obj.getTranslation()) == [2.0, 0.0, 0.0]
+    res.clear()
+    assert query(tf1, tf2, req, res)
+    res.clear()
+    assert rucoal.collide(s1, tf1, s2, tf2, req, res)
+    assert tf2 != copy
+    copy.setTranslation([0.5, 0.0, 0.0])
+    assert tf2 == copy
+    assert tf2.inverseInPlace() is tf2
+    assert alias.getTranslation() == [-0.5, 0.0, 0.0]
+    tf2 *= tf2
+    assert alias.getTranslation() == [-1.0, 0.0, 0.0]
+    patch = rucoal.ContactPatch()
+    frame = patch.tf
+    frame.setRotation([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
+    assert patch.getNormal() == [0.0, -1.0, 0.0]
+    patch.tf = copy
+    assert patch.tf is frame
+    assert frame == copy

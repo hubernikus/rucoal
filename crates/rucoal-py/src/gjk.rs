@@ -151,7 +151,7 @@ impl PyMinkowskiDiff {
             }
         };
         let tf = |i: usize| -> PyResult<Transform3s> {
-            Ok(args.get_item(i)?.cast::<PyTransform3s>()?.borrow().0)
+            Ok(args.get_item(i)?.cast::<PyTransform3s>()?.get().get())
         };
         let (tfs, swept) = match args.len() {
             0 | 1 => (None, flag(0)?),
