@@ -1192,7 +1192,9 @@ impl Epa {
         }
         self.storage_ready = true;
         if self.fc_store.capacity() == 0 && self.sv_store.capacity() == 0 {
-            (self.sv_store, self.fc_store) = SPARE_STORAGE.take();
+            // Fails only while the thread exits, when fresh storage is allocated instead.
+            (self.sv_store, self.fc_store) =
+                SPARE_STORAGE.try_with(Cell::take).unwrap_or_default();
         }
         self.sv_store
             .resize(self.get_num_max_vertices(), SimplexV::default());
@@ -1707,5 +1709,42 @@ mod tests {
         }
         assert_eq!(runs[0], runs[1]);
         assert_eq!(runs[0], runs[3]);
+    }
+
+    /// Depth of two penetrating boxes found by a fresh solver with `max_iterations`.
+    fn box_penetration_depth(max_iterations: usize) -> f64 {
+        let b = Box::new(1.0, 1.0, 1.0);
+        let tf = Transform3s::from_translation(Vec3s::new(0.8, 0.1, 0.05));
+        let mut md = MinkowskiDiff::new(
+            ShapeRef::Box(&b),
+            ShapeRef::Box(&b),
+            &Transform3s::identity(),
+            &tf,
+            SupportOptions::NoSweptSphere,
+        );
+        let mut gjk = Gjk::new(128, 1e-6);
+        gjk.evaluate(&mut md, &Vec3s::x(), &SupportFuncGuess::zeros());
+        let mut epa = Epa::new(max_iterations, 1e-6);
+        epa.evaluate(&mut gjk, &mut md, &-Vec3s::x());
+        epa.depth
+    }
+
+    #[test]
+    fn epa_runs_while_thread_storage_is_destroyed() {
+        struct QueryOnExit;
+        impl Drop for QueryOnExit {
+            fn drop(&mut self) {
+                assert!((box_penetration_depth(64) - 0.2).abs() < 1e-6);
+            }
+        }
+        thread_local! {
+            static QUERY_ON_EXIT: QueryOnExit = const { QueryOnExit };
+        }
+        // Registered before the spare storage, so destroyed after it on this platform.
+        let thread = std::thread::spawn(|| {
+            QUERY_ON_EXIT.with(|_| ());
+            box_penetration_depth(64);
+        });
+        assert!(thread.join().is_ok());
     }
 }
