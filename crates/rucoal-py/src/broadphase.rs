@@ -338,7 +338,7 @@ impl PyDistanceCallBackDefault {
         self.data.bind(py).borrow_mut().clear(py);
     }
 
-    /// Writes the pruning bound into the one-element array `dist` in place.
+    /// Writes the pruning bound into the one-element float array `dist` in place.
     fn distance(
         &self,
         py: Python<'_>,
@@ -346,6 +346,17 @@ impl PyDistanceCallBackDefault {
         o2: &Bound<'_, PyCollisionObject>,
         dist: &Bound<'_, PyAny>,
     ) -> PyResult<bool> {
+        // An integer array would silently truncate the bound.
+        if dist
+            .getattr("dtype")?
+            .getattr("kind")?
+            .extract::<String>()?
+            != "f"
+        {
+            return Err(PyTypeError::new_err(
+                "dist must be a one-element float array",
+            ));
+        }
         let mut d: f64 = dist.call_method0("item")?.extract()?;
         let stop = self.run(py, o1.as_unbound(), o2.as_unbound(), &mut d)?;
         dist.set_item(PyEllipsis::get(py), d)?;

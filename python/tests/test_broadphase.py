@@ -97,6 +97,8 @@ def test_distance_callback_default() -> None:
     assert not callback.distance(a, b, dist)
     assert dist[0, 0] == pytest.approx(1.0)
     assert callback(a, sphere_at(1.0), dist), "touching objects stop the query"
+    with pytest.raises(TypeError):
+        callback.distance(a, b, np.array([10]))
     assert rucoal.DistanceData().result.min_distance == np.finfo(np.float64).max
 
     manager = rucoal.DynamicAABBTreeCollisionManager()
