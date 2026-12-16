@@ -17,6 +17,10 @@ serde = { workspace = true, features = ["derive", "rc"], optional = true }
 [dev-dependencies]
 rmp-serde.workspace = true
 
+[[bench]]
+name = "queries"
+harness = false
+
 [features]
 serde = ["dep:serde", "nalgebra/serde-serialize"]
 
