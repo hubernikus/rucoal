@@ -2,11 +2,11 @@
 //! classes built from Python.
 
 use pyo3::buffer::{Element, PyBuffer};
-use pyo3::exceptions::{PyIndexError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyTuple, PyType};
-use rucoal::bvh::bvh_internal::return_code;
+use rucoal::bvh::bvh_internal::{BvhError, return_code};
 use rucoal::bvh::{AnyBvhModel, BvhBuildState, BvhModelType};
 use rucoal::collision::NodeType;
 use rucoal::math::{Triangle, Vec3s};
@@ -248,8 +248,11 @@ impl PyBvhModelBase {
     }
 
     #[pyo3(name = "beginModel", signature = (num_tris = 0, num_vertices = 0))]
-    fn begin_model(&mut self, num_tris: usize, num_vertices: usize) -> i32 {
-        return_code(self.0.begin_model(num_tris, num_vertices))
+    fn begin_model(&mut self, num_tris: u32, num_vertices: u32) -> PyResult<i32> {
+        match self.0.begin_model(num_tris as usize, num_vertices as usize) {
+            Err(BvhError::ModelOutOfMemory) => Err(PyMemoryError::new_err(())),
+            r => Ok(return_code(r)),
+        }
     }
 
     #[pyo3(name = "addVertex")]
