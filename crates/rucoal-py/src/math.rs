@@ -34,7 +34,8 @@ pub(crate) fn rows3(m: &Matrix3s) -> [[f64; 3]; 3] {
 /// The rotation (column-major) and translation are stored as atomics rather than
 /// behind the class's borrow flag, so queries read the transforms they get without an
 /// atomic read-modify-write per transform. The interpreter lock orders every access,
-/// so relaxed loads and stores suffice.
+/// so relaxed loads and stores suffice. The twelve values are not one atomic unit:
+/// reading a transform outside the lock could see a half-written one.
 #[pyclass(name = "Transform3s", module = "rucoal", eq, frozen)]
 pub(crate) struct PyTransform3s([AtomicU64; 12]);
 
