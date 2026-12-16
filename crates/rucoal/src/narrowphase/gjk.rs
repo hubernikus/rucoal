@@ -1058,10 +1058,14 @@ pub struct Epa {
     sv_store: Vec<SimplexV>,
     fc_store: Vec<SimplexFace>,
     hull: SimplexFaceList,
+    /// Faces returned by the hull, reused first, newest first.
     stock: SimplexFaceList,
+    /// Faces from this index on were never used since the last reset; together with
+    /// `stock` they form the free faces, without linking them all up front.
+    fresh_face: usize,
     num_vertices: usize,
     iterations: usize,
-    /// Whether the storage is sized and the stock filled for the last reset; deferred
+    /// Whether the storage is sized for the last reset; deferred
     /// to the first run, as most solvers never need EPA.
     storage_ready: bool,
 }
@@ -1084,6 +1088,7 @@ impl Epa {
             fc_store: Vec::new(),
             hull: SimplexFaceList::default(),
             stock: SimplexFaceList::default(),
+            fresh_face: 0,
             num_vertices: 0,
             iterations: 0,
             storage_ready: false,
@@ -1148,11 +1153,12 @@ impl Epa {
         self.hull = SimplexFaceList::default();
         self.num_vertices = 0;
         self.stock = SimplexFaceList::default();
+        self.fresh_face = 0;
         self.iterations = 0;
         self.storage_ready = false;
     }
 
-    /// Sizes the storage and fills the stock, once per reset.
+    /// Sizes the storage, once per reset.
     fn prepare_storage(&mut self) {
         if self.storage_ready {
             return;
@@ -1162,21 +1168,29 @@ impl Epa {
             .resize(self.get_num_max_vertices(), SimplexV::default());
         self.fc_store
             .resize(self.get_num_max_faces(), SimplexFace::default());
-        // Reverse order, so the stock shrinks from one end as the hull grows.
-        let n = self.fc_store.len();
-        for i in 0..n {
-            self.stock.append(&mut self.fc_store, n - i - 1);
+    }
+
+    /// Takes a free face: the last one returned, else the lowest never used.
+    fn take_face(&mut self) -> Option<usize> {
+        if let Some(face) = self.stock.root {
+            self.stock.remove(&mut self.fc_store, face);
+            return Some(face);
         }
+        let face = self.fresh_face;
+        if face < self.fc_store.len() {
+            self.fresh_face += 1;
+            return Some(face);
+        }
+        None
     }
 
     /// Adds face `a b c` to the polytope; flags it ignored if the origin does not
     /// project inside it.
     fn new_face(&mut self, id_a: usize, id_b: usize, id_c: usize, force: bool) -> Option<usize> {
-        let Some(face) = self.stock.root else {
+        let Some(face) = self.take_face() else {
             self.status = EpaStatus::OutOfFaces;
             return None;
         };
-        self.stock.remove(&mut self.fc_store, face);
         self.hull.append(&mut self.fc_store, face);
         let (a, b, c) = (
             self.sv_store[id_a].w,
@@ -1583,6 +1597,21 @@ mod tests {
         assert!((epa.depth - 0.2).abs() < 1e-6);
         assert!((epa.normal - Vec3s::x()).norm() < 1e-6);
         assert!(epa.get_num_faces() >= 4 && epa.get_num_vertices() >= 4);
+    }
+
+    #[test]
+    fn take_face_reuses_returned_faces_first() {
+        let mut epa = Epa::new(1, 1e-6);
+        epa.prepare_storage();
+        let take = |n: usize, epa: &mut Epa| (0..n).map(|_| epa.take_face()).collect::<Vec<_>>();
+        assert_eq!(take(3, &mut epa), [Some(0), Some(1), Some(2)]);
+        epa.stock.append(&mut epa.fc_store, 1);
+        epa.stock.append(&mut epa.fc_store, 0);
+        let rest = [Some(0), Some(1), Some(3), Some(4), Some(5), None];
+        assert_eq!(take(6, &mut epa), rest);
+        epa.reset(1, 1e-6);
+        epa.prepare_storage();
+        assert_eq!(epa.take_face(), Some(0));
     }
 
     #[test]
