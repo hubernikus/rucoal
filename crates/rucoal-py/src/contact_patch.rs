@@ -21,7 +21,7 @@ py_enum!(PyContactPatchDirection = PatchDirection, "ContactPatchDirection" {
 });
 
 /// Sizes up to this are not probed: they fail to allocate only when the process is out of
-/// memory, where the real allocation right after a probe would fail as well.
+/// memory, where the allocation aborts like every other small allocation of the library.
 const PROBE_MIN_BYTES: usize = 1 << 20;
 
 /// Raises the error a C++ container raises where a Rust one would abort: `RuntimeError`
