@@ -404,12 +404,21 @@ impl BvhModelBase {
         Ok(same)
     }
 
+    /// Whether every triangle indexes existing vertices.
+    fn triangles_index_vertices(&self) -> bool {
+        let n = self.num_vertices();
+        self.triangles().iter().all(|t| (0..3).all(|j| t[j] < n))
+    }
+
     /// Calls `f(v1, v2, v3)` with the vertices of each triangle; false without vertices or
-    /// triangles.
+    /// triangles, or if a triangle indexes a missing vertex.
     fn for_each_triangle(&self, mut f: impl FnMut(&Vec3s, &Vec3s, &Vec3s)) -> bool {
         let (Some(vertices), Some(triangles)) = (&self.vertices, &self.tri_indices) else {
             return false;
         };
+        if !self.triangles_index_vertices() {
+            return false;
+        }
         for t in triangles.iter() {
             f(&vertices[t[0]], &vertices[t[1]], &vertices[t[2]]);
         }
@@ -418,7 +427,7 @@ impl BvhModelBase {
 }
 
 /// Mass properties of the solid a closed, outward-oriented mesh bounds, with unit density;
-/// zero without vertices or triangles.
+/// zero without vertices or triangles, or if a triangle indexes a missing vertex.
 impl MassProperties for BvhModelBase {
     fn compute_com(&self) -> Vec3s {
         let mut vol = 0.0;
@@ -576,7 +585,9 @@ impl<BV: Bv> BvhModel<BV> {
     ///
     /// # Errors
     /// [`BvhError::BuildOutOfSequence`] unless building began,
-    /// [`BvhError::BuildEmptyModel`] without triangles and vertices.
+    /// [`BvhError::BuildEmptyModel`] without triangles and vertices,
+    /// [`BvhError::IncorrectData`] if a triangle indexes a missing vertex; building then
+    /// stays begun.
     pub fn end_model(&mut self) -> BvhResult {
         if self.base.build_state != BvhBuildState::Begun {
             return Err(BvhError::BuildOutOfSequence);
@@ -584,6 +595,9 @@ impl<BV: Bv> BvhModel<BV> {
         let (num_tris, num_vertices) = (self.base.num_tris(), self.base.num_vertices());
         if num_tris == 0 && num_vertices == 0 {
             return Err(BvhError::BuildEmptyModel);
+        }
+        if !self.base.triangles_index_vertices() {
+            return Err(BvhError::IncorrectData);
         }
         if num_tris == 0 {
             self.base.tri_indices = None;
@@ -1031,6 +1045,24 @@ mod tests {
             m.end_replace_model(true, true),
             Err(BvhError::IncorrectData)
         );
+    }
+
+    #[test]
+    fn end_model_rejects_triangles_indexing_missing_vertices() {
+        let (ps, _) = square();
+        let mut m = BvhModel::<Obbrss>::new();
+        assert_eq!(m.begin_model(0, 0), Ok(()));
+        assert_eq!(m.base.add_vertices(&ps), Ok(()));
+        assert_eq!(m.base.add_triangles(&[Triangle::new(0, 1, 4)]), Ok(()));
+        assert_eq!(m.end_model(), Err(BvhError::IncorrectData));
+        assert_eq!(m.base.build_state, BvhBuildState::Begun);
+        assert_eq!(m.get_num_bvs(), 0);
+        assert_eq!(m.base.compute_volume(), 0.0);
+
+        let mut m = BvhModel::<Obb>::new();
+        assert_eq!(m.begin_model(0, 0), Ok(()));
+        assert_eq!(m.base.add_triangles(&[Triangle::new(0, 1, 2)]), Ok(()));
+        assert_eq!(m.end_model(), Err(BvhError::IncorrectData));
     }
 
     #[test]
