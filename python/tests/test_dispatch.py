@@ -158,3 +158,22 @@ def test_broadphase_contacts_keep_their_geometries() -> None:
     released = sys.getrefcount(spheres[0])
     assert callback.data.result.numContacts() == 0
     assert released == held - 1
+
+
+def test_contact_from_geometries() -> None:
+    """A contact built on geometries gives them back and keeps them alive."""
+    box, sphere = rucoal.Box(1.0, 1.0, 1.0), rucoal.Sphere(0.5)
+    c = rucoal.Contact(box, sphere, 1, 2, [0.0, 0.0, 1.0], [0.0, 0.0, 1.0], 0.5)
+    assert c.o1 is box
+    assert c.o2 is sphere
+    assert c.nearest_points == [[0.0, 0.0, 0.75], [0.0, 0.0, 1.25]]
+    assert rucoal.Contact(None, sphere, 1, 2).o1 is None
+    res = rucoal.CollisionResult()
+    res.addContact(c)
+    del box, sphere, c
+    assert res.getContact(0).o1 == rucoal.Box(1.0, 1.0, 1.0)
+    obj = rucoal.CollisionObject(rucoal.Sphere(1.0))
+    with pytest.raises(TypeError):
+        rucoal.Contact(obj, None, 1, 2)  # ty: ignore[invalid-argument-type] -- the error under test
+    with pytest.raises(TypeError):
+        rucoal.Contact(None, None, 1)  # ty: ignore[no-matching-overload] -- the error under test

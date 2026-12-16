@@ -246,3 +246,50 @@ def contact_owner_rows(m: ModuleType) -> dict[str, list[int]]:
 def test_contact_objects(impl: ModuleType) -> None:
     """Contact.o1 and Contact.o2 are the queried geometries, not copies, in reference order."""
     assert contact_owner_rows(impl) == contact_owner_rows(REF)
+
+
+def built_contacts(m: ModuleType) -> list[tuple[list[Obj], Obj]]:
+    """Contacts from every geometry constructor, with the geometries they were given."""
+    box, sphere = m.Box(1.0, 1.0, 1.0), m.Sphere(0.5)
+    pos, normal = np.array([0.1, -0.2, 0.3]), np.array([0.0, 0.6, 0.8])
+    return [
+        ([box, sphere], m.Contact(box, sphere, 3, 4)),
+        ([box, sphere], m.Contact(sphere, box, -1, 7, pos, normal, 0.25)),
+        ([box, sphere], m.Contact(None, box, 0, 1, pos, normal, -0.5)),
+    ]
+
+
+def contact_points(c: Obj) -> list[Obj]:
+    """Position, normal and nearest points of a contact."""
+    return [c.pos, c.normal, c.getNearestPoint1(), c.getNearestPoint2()]
+
+
+def test_contact_from_geometries(impl: ModuleType) -> None:
+    """Contact(o1, o2, b1, b2[, pos, normal, depth]) sets the fields and geometries as coal."""
+    for (geometries, ref), (got_geometries, got) in zip(
+        built_contacts(REF), built_contacts(impl), strict=True
+    ):
+        for field in ("b1", "b2", "penetration_depth"):
+            assert getattr(got, field) == getattr(ref, field), field
+        close(contact_points(ref), contact_points(got), 0.0, "pos, normal, nearest points")
+        for o in ("o1", "o2"):
+            r, g = getattr(ref, o), getattr(got, o)
+            assert (g is None) == (r is None), o
+            if r is not None:
+                assert owner(g, got_geometries) == owner(r, geometries), o
+
+
+def test_contact_equality_compares_geometries(impl: ModuleType) -> None:
+    """Contacts on the same geometries and values are equal; other geometries differ."""
+    pos, normal = np.array([0.1, -0.2, 0.3]), np.array([0.0, 0.6, 0.8])
+    for m in (REF, impl):
+        box, sphere = m.Box(1.0, 1.0, 1.0), m.Sphere(0.5)
+        c = m.Contact(box, sphere, 1, 2, pos, normal, 0.25)
+        assert c == m.Contact(box, sphere, 1, 2, pos, normal, 0.25)
+        assert c != m.Contact(sphere, box, 1, 2, pos, normal, 0.25)
+        assert c != m.Contact(None, sphere, 1, 2, pos, normal, 0.25)
+        assert c != m.Contact(m.Box(1.0, 1.0, 1.0), sphere, 1, 2, pos, normal, 0.25)
+        with pytest.raises(TypeError):
+            m.Contact(box, sphere, 1)
+        with pytest.raises(TypeError):
+            m.Contact(m.CollisionObject(box), sphere, 1, 2)
