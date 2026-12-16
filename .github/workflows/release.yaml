@@ -78,7 +78,8 @@ jobs:
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
           args: --release --out dist
-          sccache: "true"
+          # Tag builds skip the cache so a poisoned entry cannot reach a published wheel.
+          sccache: ${{ github.event_name != 'push' }}
       - name: Smoke test
         if: matrix.smoke == 'host'
         shell: bash
