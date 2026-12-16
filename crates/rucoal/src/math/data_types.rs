@@ -30,6 +30,9 @@ pub const DUMMY_PRECISION: f64 = 1e-12;
 
 /// `m * v` rounded as the reference's fixed-size product: rows 0 and 1 add their terms
 /// in order, row 2 adds its last two terms first.
+///
+/// This holds for a stored `m`. A transposed factor, as in `m.transpose() * v`, adds every
+/// row in order, as plain `*` does, so it must not go through this function.
 #[must_use]
 pub fn mat3_mul_vec(m: &Matrix3s, v: &Vec3s) -> Vec3s {
     let term = |i: usize, k: usize| m[(i, k)] * v[k];
@@ -198,6 +201,17 @@ impl IndexMut<usize> for Quadrilateral {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn row_two_adds_its_last_terms_first() {
+        // (1 + 1e16) - 1e16 rounds to 0; 1 + (1e16 - 1e16) is 1.
+        let m = Matrix3s::repeat(1.0);
+        let v = Vec3s::new(1.0, 1e16, -1e16);
+        assert_eq!(mat3_mul_vec(&m, &v), Vec3s::new(0.0, 0.0, 1.0));
+        let b = Matrix3s::from_columns(&[v, v, v]);
+        let want = Matrix3s::from_fn(|i, _| if i == 2 { 1.0 } else { 0.0 });
+        assert_eq!(mat3_mul(&m, &b), want);
+    }
 
     #[test]
     fn default_triangle_is_invalid() {
