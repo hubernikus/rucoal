@@ -179,7 +179,7 @@ pub(crate) fn shape_init<T: PyClass<BaseType = PyShapeBase>>(shape: T) -> PyClas
         .add_subclass(shape)
 }
 
-/// Defines a Python shape class extending `ShapeBase`, with coal's `ShapeBase` methods,
+/// Defines a Python shape class extending `ShapeBase`, with the reference's `ShapeBase` methods,
 /// the mass properties every shape has, the copy constructor, the constructor overloads in `new` and `methods`.
 /// `PyConvexBase` and `PyConvex` repeat these methods by hand; add new ones there too.
 macro_rules! shape_class {
@@ -728,8 +728,8 @@ impl PyConvex {
 
 /// Adds the shape classes to the module.
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyObjectType>()?;
-    m.add_class::<PyNodeType>()?;
+    crate::add_enum::<PyObjectType>(m)?;
+    crate::add_enum::<PyNodeType>(m)?;
     m.add_class::<PyCollisionGeometry>()?;
     m.add_class::<PyShapeBase>()?;
     m.add_class::<PyTriangleP>()?;

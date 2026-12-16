@@ -316,7 +316,11 @@ pub struct SupportWarmStartPolytope {
 /// Data only: building it (`initialize`, `convexHull`, support warm starts) comes
 /// with the convex hull and support function tracks.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(remote = "Self")
+)]
 pub struct ConvexBase {
     /// Common shape data.
     pub base: ShapeBase,
@@ -338,7 +342,46 @@ pub struct ConvexBase {
     pub support_warm_starts: SupportWarmStartPolytope,
 }
 
+#[cfg(feature = "serde")]
+serde_checked!(ConvexBase, check);
+
+/// Length of an optional shared array, 0 if absent.
+fn len_of<T>(v: Option<&Arc<Vec<T>>>) -> usize {
+    v.map_or(0, |v| v.len())
+}
+
 impl ConvexBase {
+    /// Whether the counts match the arrays and every vertex index points to a vertex.
+    fn check(&self) -> Result<(), &'static str> {
+        let n = self.num_points as usize;
+        let num_planes = self.num_normals_and_offsets as usize;
+        if len_of(self.points.as_ref()) != n
+            || len_of(self.normals.as_ref()) != num_planes
+            || len_of(self.offsets.as_ref()) != num_planes
+        {
+            return Err("a count differs from its array");
+        }
+        let neighbors_fit = self.neighbors.as_deref().is_none_or(|nn| {
+            nn.offsets.len() == n + 1
+                && nn.offsets.windows(2).all(|w| w[0] <= w[1])
+                && nn
+                    .offsets
+                    .last()
+                    .is_some_and(|&end| end as usize == nn.indices.len())
+                && nn.indices.iter().all(|&i| (i as usize) < n)
+        });
+        let warm = &self.support_warm_starts;
+        let warm_fit = warm.points.len() == warm.indices.len()
+            && warm
+                .indices
+                .iter()
+                .all(|&i| usize::try_from(i).is_ok_and(|i| i < n));
+        if !neighbors_fit || !warm_fit {
+            return Err("a neighbour or warm start indexes a missing vertex");
+        }
+        Ok(())
+    }
+
     /// Number of vertices above which the support function uses hill climbing.
     pub const NUM_VERTICES_LARGE_CONVEX_THRESHOLD: usize = 32;
     /// Number of support warm starts.

@@ -57,3 +57,13 @@ def test_overlap_into_itself() -> None:
     a, b = rucoal.AABB([0, 0, 0], [2, 2, 2]), rucoal.AABB([1, 1, 1], [3, 3, 3])
     assert a.overlap(b, a)
     assert (a.min_, a.max_) == ([1, 1, 1], [2, 2, 2])
+
+
+def test_expand_returns_self() -> None:
+    """Every expand overload returns the box itself, so calls chain on it."""
+    a = rucoal.AABB([0, 0, 0], [1, 1, 1])
+    assert a.expand(0.5) is a
+    assert a.expand([0.1, 0.2, 0.3]) is a
+    assert a.expand(rucoal.AABB([0, 0, 0], [1, 1, 1]), 2.0) is a
+    tf = rucoal.Transform3s()
+    assert tf.inverseInPlace() is tf

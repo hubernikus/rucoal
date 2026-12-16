@@ -1,5 +1,6 @@
 """Enums act as the integers they stand for, with the reference's names, maps and operators."""
 
+import json
 import math
 import operator
 import pickle
@@ -237,3 +238,31 @@ def test_flag_extremes(impl: ModuleType, value: int) -> None:
     got, ref = impl.CollisionRequestFlag(value), REF.CollisionRequestFlag(value)
     for f in [int, float, hash, operator.neg, operator.pos, operator.abs, operator.invert]:
         assert f(got) == f(ref), f
+
+
+@pytest.mark.parametrize("name", ENUMS)
+def test_members_are_ints(impl: ModuleType, name: str) -> None:
+    """Members are int instances, so int-only uses such as json and bit_length work."""
+    for (_, got), (_, ref) in zip(members(impl, name), members(REF, name), strict=True):
+        assert isinstance(got, int)
+        assert isinstance(ref, int)
+        assert json.dumps(got) == json.dumps(ref)
+        assert got.bit_length() == ref.bit_length()
+        assert got.to_bytes(4, "little", signed=True) == ref.to_bytes(4, "little", signed=True)
+
+
+def test_returned_enums_are_members(impl: ModuleType) -> None:
+    """Enum attributes and return values are the class members themselves."""
+    request = impl.CollisionRequest()
+    assert request.gjk_variant is impl.GJKVariant.DefaultGJK
+    request.gjk_variant = impl.GJKVariant.NesterovAcceleration
+    assert request.gjk_variant is impl.GJKVariant.NesterovAcceleration
+    assert impl.Box(1.0, 1.0, 1.0).getNodeType() is impl.NODE_TYPE.GEOM_BOX
+    assert impl.Box(1.0, 1.0, 1.0).getObjectType() is impl.OBJECT_TYPE.OT_GEOM
+
+
+def test_plain_int_rejected_where_enum_expected(impl: ModuleType) -> None:
+    """An enum argument takes only members of its class, not plain integers."""
+    for value in [1, impl.CollisionRequestFlag.CONTACT]:
+        with pytest.raises(TypeError):
+            impl.CollisionRequest().gjk_variant = value

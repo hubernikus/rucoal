@@ -62,7 +62,11 @@ impl Polygon for Vec<usize> {
 
 /// Convex polytope with explicit polygon faces.
 #[derive(Clone, Debug, Default, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(remote = "Self")
+)]
 pub struct Convex<P = Triangle> {
     /// Vertices, neighbours, face planes and support warm starts.
     pub base: ConvexBase,
@@ -70,6 +74,25 @@ pub struct Convex<P = Triangle> {
     pub polygons: Option<Arc<Vec<P>>>,
     /// Number of faces.
     pub num_polygons: u32,
+}
+
+#[cfg(feature = "serde")]
+serde_checked!(Convex<P: Polygon>, check);
+
+impl<P: Polygon> Convex<P> {
+    /// Whether the polygon count matches and every polygon vertex is a vertex.
+    fn check(&self) -> Result<(), &'static str> {
+        let polygons = self.polygons.as_deref().map_or(&[][..], Vec::as_slice);
+        let n = self.base.num_points as usize;
+        if polygons.len() != self.num_polygons as usize
+            || !polygons
+                .iter()
+                .all(|p| (0..p.len()).all(|i| p.vertex(i) < n))
+        {
+            return Err("a polygon indexes a missing vertex");
+        }
+        Ok(())
+    }
 }
 
 impl<P> Shape for Convex<P> {
@@ -838,6 +861,44 @@ mod tests {
             assert_eq!(ws.points[k].dot(dir), best);
             assert_eq!(hv[usize::try_from(ws.indices[k]).unwrap()], ws.points[k]);
         }
+    }
+
+    /// Whether a cube hull with `corrupt` applied fails to deserialize.
+    #[cfg(feature = "serde")]
+    fn rejected(corrupt: impl FnOnce(&mut Convex<Triangle>)) -> bool {
+        let mut c = ConvexBase::convex_hull(&cube(), true, None).unwrap();
+        corrupt(&mut c);
+        let state = rmp_serde::to_vec(&c).unwrap();
+        rmp_serde::from_slice::<Convex<Triangle>>(&state).is_err()
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn deserialize_rejects_bad_indices() {
+        assert!(!rejected(|_| {}));
+        assert!(rejected(|c| c.num_polygons += 1));
+        assert!(rejected(|c| {
+            Arc::make_mut(c.polygons.as_mut().unwrap())[0] = Triangle::new(0, 1, 8);
+        }));
+        assert!(rejected(|c| c.base.num_points = 9));
+        assert!(rejected(|c| c.base.num_normals_and_offsets += 1));
+        assert!(rejected(|c| Arc::make_mut(
+            c.base.neighbors.as_mut().unwrap()
+        )
+        .indices[0] = 8));
+        assert!(rejected(|c| Arc::make_mut(
+            c.base.neighbors.as_mut().unwrap()
+        )
+        .offsets[1] = 99));
+        assert!(rejected(|c| {
+            c.base.support_warm_starts.points.push(Vec3s::zeros());
+            c.base.support_warm_starts.indices.push(-1);
+        }));
+        assert!(rejected(|c| c
+            .base
+            .support_warm_starts
+            .points
+            .push(Vec3s::zeros())));
     }
 
     #[test]

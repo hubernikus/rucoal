@@ -1,6 +1,4 @@
-//! Default parameters of GJK and EPA.
-//!
-//! Port of coal `include/coal/narrowphase/narrowphase_defaults.h`.
+//! Default tolerances and iteration limits of GJK and EPA.
 
 /// Default maximum number of GJK iterations.
 pub const GJK_DEFAULT_MAX_ITERATIONS: usize = 128;
