@@ -1098,13 +1098,14 @@ impl Epa {
         self.max_iterations
     }
 
-    /// Size of the vertex storage.
+    /// Size of the vertex storage for the current iteration limit: each iteration adds
+    /// 1 vertex and 2 faces to the initial tetrahedron.
     #[must_use]
     pub const fn get_num_max_vertices(&self) -> usize {
         self.max_iterations + 4
     }
 
-    /// Size of the face storage.
+    /// Size of the face storage for the current iteration limit.
     #[must_use]
     pub const fn get_num_max_faces(&self) -> usize {
         2 * self.max_iterations + 4
@@ -1157,7 +1158,6 @@ impl Epa {
             return;
         }
         self.storage_ready = true;
-        // Each iteration adds 1 vertex and 2 faces to the initial tetrahedron.
         self.sv_store
             .resize(self.get_num_max_vertices(), SimplexV::default());
         self.fc_store
